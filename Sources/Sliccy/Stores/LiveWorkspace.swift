@@ -36,10 +36,7 @@ extension WorkspaceStore {
             if existing.connection == .disconnected { reconnect(existing.id) }
             return existing.id
         }
-        let session = Session(name: sessionName(for: name), device: "This Mac", kind: .browser,
-                              profile: profile == browser.defaultProfile ? "SLICC \(browser.name) profile" : profile, connection: .disconnected,
-                              access: .init(browser: nil, network: false), usesLiveRuntime: true,
-                              localBrowserProfile: profile, localBrowser: browser, localAccess: .init())
+        let session = Self.localSession(name: sessionName(for: name), browser: browser, profile: profile)
         sessions.append(session)
         requestedSelection = session.id
         reconnect(session.id)
@@ -127,7 +124,11 @@ extension WorkspaceStore {
                 var decoder = NDJSONDecoder()
                 let invocation: CLIInvocation
                 if let profile {
-                    invocation = .localBrowser(profile: profile, browser: self.session(id)?.localBrowserChoice ?? .chrome, access: self.session(id)?.localAccess ?? .init(), offerCredentials: self.credentialOffers.contains(id))
+                    let access = self.session(id)?.localAccess ?? .init()
+                    let folders = access.offeredFolders()
+                    self.offeredFolders[id] = folders
+                    invocation = .localBrowser(profile: profile, browser: self.session(id)?.localBrowserChoice ?? .chrome, access: access,
+                                               folders: folders, offerCredentials: self.credentialOffers.contains(id))
                 } else if let join {
                     invocation = .follow(join: join, offerCredentials: self.credentialOffers.contains(id))
                 } else { return }
@@ -199,7 +200,7 @@ extension WorkspaceStore {
             if event.kind == "link-lost" { notice(message, id: id) }
         case "linked":
             let local = session(id)?.localBrowserProfile != nil
-            let resources = event.resources ?? (local ? (session(id)?.localAccess ?? .init()).resources(from: event, browser: attachedBrowsers[id]) : nil)
+            let resources = event.resources ?? (local ? (session(id)?.localAccess ?? .init()).resources(from: event, browser: attachedBrowsers[id], offered: offeredFolders[id] ?? []) : nil)
             if local, let tab = event.tab, BrowserTabClient.isSLICCTab(tab) { localTabURLs[id] = tab }
             clearLinkWait(id)
             update(id) {
@@ -234,6 +235,7 @@ extension WorkspaceStore {
         clearLinkWait(id)
         localBrowserEndpoints[id] = nil
         attachedBrowsers[id] = nil
+        offeredFolders[id] = nil
         localTabURLs[id] = nil
         credentialTasks.removeValue(forKey: id)?.cancel()
         if var credentials = credentialAccess[id] {

@@ -5,6 +5,17 @@ struct LocalAccessOptions: Codable, Equatable, Sendable {
     var network = true
     var shell = false
     var sftp = false
+    /// Mac folders offered to seven with `--mount`. Optional, so older saved sessions decode.
+    var folders: [FolderGrant]?
+
+    /// The folders a launch offers: switched on, and an existing folder at launch.
+    func offeredFolders(isFolder: (String) -> Bool = Self.isFolder) -> [FolderGrant] {
+        (folders ?? []).filter { $0.isEnabled && isFolder($0.path) }
+    }
+    static func isFolder(_ path: String) -> Bool {
+        var directory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
+    }
 
     // The CLI uses longest-prefix policy matching. Override its more-specific local
     // allow rules as well as the two default routes; /0 alone does NOT block LAN access.
@@ -12,14 +23,17 @@ struct LocalAccessOptions: Codable, Equatable, Sendable {
     static let localPolicy = "every public address, this machine, and the local network"
     static let blockedPolicy = localPolicy + "; also denies " + blockedNetworks.joined(separator: ", ")
 
-    func resources(from event: CLIEvent, browser: CLIResources.Browser?) -> CLIResources? {
+    /// The default flow's `linked` event has no `resources`. Its `fs` cap says that the
+    /// link offers folders; the CLI skips one that holds keys and says so on stderr.
+    func resources(from event: CLIEvent, browser: CLIResources.Browser?, offered: [FolderGrant] = []) -> CLIResources? {
         guard event.kind == "linked", let caps = event.caps, let policy = event.policy else { return nil }
         // Only report a policy state understood by this adapter. Never show a requested
         // reduction as effective just because we passed a command-line flag.
         guard policy == Self.localPolicy || policy == Self.blockedPolicy else { return nil }
         return .init(jerk: .init(offered: caps.contains("jerk"), seal: caps.contains("jerk-seal")),
                      browsers: caps.contains("cdp") ? browser.map { [$0] } ?? [] : [],
-                     mounts: [], rejectedMounts: [],
+                     mounts: caps.contains("fs") ? offered.map { .init(name: FolderGrant.mountName($0.name), path: $0.path, readOnly: $0.readOnly) } : [],
+                     rejectedMounts: [],
                      network: .init(exit: caps.contains("net") && policy == Self.localPolicy, policy: policy),
                      compute: .init(ssh: caps.contains("ssh"), sftp: caps.contains("ssh") && shell && sftp))
     }

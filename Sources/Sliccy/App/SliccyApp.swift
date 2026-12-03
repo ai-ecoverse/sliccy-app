@@ -23,6 +23,8 @@ struct SliccyApp: App {
                     _ = store.approvalNotifier
                     updater.willRelaunch = { store.prepareUpdateRelaunch() }
                     store.resumeAfterUpdate()
+                    // Only a launch by Sliccstart carries the argument; the store acts on it once.
+                    if SliccstartHandoff.requested() { store.handOffFromSliccstart() }
                 }
         }
         .defaultSize(width: 1120, height: 780)

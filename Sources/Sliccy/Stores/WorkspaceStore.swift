@@ -22,6 +22,11 @@ final class WorkspaceStore {
     @ObservationIgnored var configurationTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored var retiringProcesses: [UUID: CLIProcess] = [:]
     @ObservationIgnored var attachedBrowsers: [UUID: CLIResources.Browser] = [:]
+    /// The folders each running local launch offered with `--mount`.
+    @ObservationIgnored var offeredFolders: [UUID: [FolderGrant]] = [:]
+    /// Set by the Sliccstart handoff until the default-browser offer is answered.
+    var offersDefaultBrowser = false
+    @ObservationIgnored var handedOff = false
     var localTabURLs: [UUID: String] = [:]
     var errorMessage: String?
     @ObservationIgnored private let runtime: any SessionRuntime

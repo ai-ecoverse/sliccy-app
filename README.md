@@ -133,7 +133,7 @@ The same choices are available in the new-session form.
 
 ### Releases and automatic updates
 
-Download the latest signed [GitHub release](https://github.com/ai-ecoverse/sliccy-app/releases/latest), open the DMG, and drag Sliccy to Applications. The release supports Apple silicon and macOS 26 or newer. Sliccy 7.x is the successor to Sliccstart 6.x. Sliccstart users and older Sliccy test builds install the DMG once; Sliccy 0.2.0 can update through Check for Updates. Sliccstart is a separate app and its settings are not migrated automatically.
+Download the latest signed [GitHub release](https://github.com/ai-ecoverse/sliccy-app/releases/latest), open the DMG, and drag Sliccy to Applications. The release supports Apple silicon and macOS 26 or newer. Sliccy 7.x is the successor to Sliccstart 6.x. The final Sliccstart installs Sliccy itself; older Sliccy test builds install the DMG once, and Sliccy 0.2.0 can update through Check for Updates.
 
 Release builds use Sparkle 2.10.1 to check for updates automatically. Use **Sliccy → Check for Updates…** or **Settings → General** to check manually or disable automatic checks. Installation requires confirmation and restarts Sliccy; Chrome stays open, and local links need reconnecting. Update archives are Ed25519-signed in addition to Developer ID signing and notarization. Development/preview/proof builds do not start the updater.
 
@@ -144,6 +144,16 @@ The Sparkle build number is one greater than the larger of the previous publishe
 Node 24.15+ and `npm ci --ignore-scripts && npm test` run the release-tool checks. `npm run release` is restricted to the upstream main-push CI context. The Sparkle private key stays in the GitHub `signing` environment; it is never committed. See [Sparkle's integration guide](https://sparkle-project.org/documentation/) for the update model.
 
 The CLI is pinned and checksum/signature-verified by `script/fetch_cli.sh`. This repository currently has no Renovate rule for that pin; updating it requires reviewing the version and both architecture hashes. At runtime, Sliccy does not independently download CLI updates: the bundled CLI updates with the signed app through Sparkle. A custom executable selected in Settings → Runtime remains selected across app updates and is managed separately.
+
+### Coming from Sliccstart
+
+When Sliccstart's **Open Sliccy** starts Sliccy, Sliccy starts the session in SLICC six's Chrome profile, or links the one it already has. That opens `https://www.sliccy.ai/7/`, where SLICC moves six's profile into seven in place, with its tabs and sign-ins. Opening Sliccy from Sliccstart again links the same session; it never adds a second one. A Sliccy that is already running doesn't get Sliccstart's request, and launching Sliccy any other way doesn't start a session.
+
+The first time, Sliccy also takes over Sliccstart's mount table: each folder becomes a shared folder of that session, read and write as in six, and named after the last part of its six path (`~/Projects/site:/mnt/site` is shared as `site`). In seven, mount a shared folder by its name. Folders that are switched off or no longer exist aren't shared. Sliccy reads Sliccstart's settings once and never changes them. Sliccstart's *Launch browser at startup* has no counterpart: Sliccy never links a session by itself when it opens.
+
+After that handoff, Sliccy offers once to become the default browser, unless it already is. Links that still reach Sliccstart are passed on to Sliccy.
+
+Local sessions share Mac folders from the Folders section of their access view. **Add Folder…** shares a folder read only; **Allow changes** lets SLICC change it. Folder changes reconnect the CLI, as other access changes do.
 
 ### Default web browser
 
