@@ -142,4 +142,15 @@ struct LiveRuntimeTests {
             Issue.record("Expected a nonzero exit error")
         } catch CLIError.exit(let status) { #expect(status == 1) }
     }
+
+    @Test func subprocessTurnsOffTheCLIUpdateCheck() async throws {
+        let child = CLIProcess()
+        let stream = try child.start(executable: "/usr/bin/env", invocation: .init(arguments: []), deadline: .seconds(5))
+        var received = Data()
+        for try await chunk in stream { received.append(chunk) }
+        let lines = String(decoding: received, as: UTF8.self).split(separator: "\n")
+        #expect(lines.contains("SLICC_NO_UPDATE_CHECK=1"))
+        #expect(lines.contains { $0.hasPrefix("PATH=") })
+        #expect(CLIProcess.environment(["SLICC_NO_UPDATE_CHECK": "", "HOME": "/h"]) == ["SLICC_NO_UPDATE_CHECK": "1", "HOME": "/h"])
+    }
 }
