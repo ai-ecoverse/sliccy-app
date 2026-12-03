@@ -187,9 +187,52 @@ struct SliccstartHandoffTests {
         #expect(store.sessions.count == 2)
         #expect(store.session(six.id)?.localAccess?.folders?.map(\.path) == ["/Users/me/kb", "/Users/me/p"])
         #expect(store.session(six.id)?.localAccess?.folders?.first?.readOnly == true)
-        #expect(store.session(six.id)?.connection == .connected)
-        #expect(store.liveTokens.isEmpty)
+        // New folders reach a linked session by relinking it, as an access change does.
+        #expect(store.session(six.id)?.connection == .connecting)
+        #expect(store.reconfiguring == [six.id])
         #expect(store.session(work.id)?.localAccess?.folders == nil)
+        store.shutdown()
+    }
+
+    @Test func aLinkedSixSessionWithNothingToImportIsLeftAlone() throws {
+        let (defaults, domain) = try defaults()
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let store = WorkspaceStore(defaults: defaults)
+        var six = WorkspaceStore.localSession(name: "Mine", browser: .chrome, profile: "six")
+        six.connection = .connected
+        store.sessions = [six]
+        #expect(store.handOffFromSliccstart(settings: { .init() }) == six.id)
+        #expect(store.session(six.id)?.connection == .connected)
+        #expect(store.reconfiguring.isEmpty)
+        #expect(store.liveTokens.isEmpty)
+    }
+
+    @Test func aFolderTheCLISkipsIsNotReportedShared() throws {
+        let kb = FolderGrant(name: "kb", path: "/Users/me/kb", readOnly: false)
+        let keys = FolderGrant(name: "ssh", path: "/Users/me/.ssh")
+        let reason = "slicc never shares this folder, which holds its own keys or a credential tool's files"
+        #expect(LocalAccessOptions.skippedFolder(in: "--mount /Users/me/.ssh:ssh:ro: \(reason), skipping", offered: [kb, keys])?.path == keys.path)
+        #expect(LocalAccessOptions.skippedFolder(in: "--mount /Users/me/.ssh:ssh:ro: \(reason), skipping", offered: [kb, keys])?.reason == reason)
+        #expect(LocalAccessOptions.skippedFolder(in: "--mount /Users/me/kb:kb: not an existing folder", offered: [kb]) == nil)
+        #expect(LocalAccessOptions.skippedFolder(in: "--mount /Users/me/other:x: invalid name, skipping", offered: [kb, keys]) == nil)
+
+        let store = WorkspaceStore(defaults: nil)
+        var session = WorkspaceStore.localSession(name: "SLICC", browser: .chrome, profile: "six")
+        session.connection = .connected
+        store.sessions = [session]
+        store.offeredFolders[session.id] = [kb, keys]
+        let linked = try JSONDecoder().decode(CLIEvent.self, from: JSONSerialization.data(withJSONObject: [
+            "schema": 1, "event": "linked", "caps": ["net", "cdp", "fs"], "policy": LocalAccessOptions.localPolicy]))
+        // The skip may be drained before or after `linked`; both end with only kb offered.
+        store.applyLifecycle(linked, to: session.id)
+        #expect(store.session(session.id)?.access.folders.map(\.path) == [kb.path, keys.path])
+        store.applyStatus("--mount /Users/me/.ssh:ssh:ro: \(reason), skipping", to: session.id)
+        #expect(store.session(session.id)?.access.folders.map(\.path) == [kb.path])
+        #expect(store.skippedFolders[session.id]?[keys.path] == reason)
+        store.applyLifecycle(linked, to: session.id)
+        #expect(store.session(session.id)?.access.folders.map(\.path) == [kb.path])
+        store.clearLiveConnection(session.id)
+        #expect(store.skippedFolders[session.id] == nil)
     }
 
     @Test func previewsAndSettledOffersDoNothing() throws {

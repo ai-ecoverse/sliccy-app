@@ -24,6 +24,8 @@ final class WorkspaceStore {
     @ObservationIgnored var attachedBrowsers: [UUID: CLIResources.Browser] = [:]
     /// The folders each running local launch offered with `--mount`.
     @ObservationIgnored var offeredFolders: [UUID: [FolderGrant]] = [:]
+    /// Folders the running local launch's CLI said it skipped, by path, with its reason.
+    var skippedFolders: [UUID: [String: String]] = [:]
     /// Set by the Sliccstart handoff until the default-browser offer is answered.
     var offersDefaultBrowser = false
     @ObservationIgnored var handedOff = false

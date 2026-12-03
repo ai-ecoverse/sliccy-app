@@ -26,6 +26,7 @@ extension WorkspaceStore {
             sessions.append(session)
             id = session.id
         }
+        var addedFolders = false
         if defaults?.bool(forKey: Self.sliccstartImportKey) != true {
             let imported = settings()
             let before = session(id)?.localAccess?.folders ?? []
@@ -36,6 +37,7 @@ extension WorkspaceStore {
                     access.folders = after
                     $0.localAccess = access
                 }
+                addedFolders = true
                 let count = after.count - before.count
                 notice("Imported \(count) shared \(count == 1 ? "folder" : "folders") from Sliccstart.", id: id)
             }
@@ -44,7 +46,12 @@ extension WorkspaceStore {
         if defaults?.bool(forKey: Self.defaultBrowserOfferKey) != true { offersDefaultBrowser = true }
         requestedSelection = id
         save()
-        reconnect(id)
+        // A linked session takes new folders by relinking, as an access change does.
+        if addedFolders && session(id)?.connection == .connected {
+            restartLocalConnection(id, offerCredentials: credentialOffers.contains(id))
+        } else {
+            reconnect(id)
+        }
         return id
     }
 

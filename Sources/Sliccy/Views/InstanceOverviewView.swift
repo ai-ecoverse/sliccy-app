@@ -162,8 +162,10 @@ struct InstanceOverviewView: View {
 
     private func localFolderDetail(_ folder: FolderGrant) -> String {
         guard folder.isEnabled, connected else { return folder.path }
-        let shared = session.access.folders.contains { $0.path == folder.path }
-        return folder.path + (shared ? " · Shared with SLICC" : " · Not shared")
+        if let reason = store.skippedFolders[session.id]?[folder.path] { return folder.path + " · Not shared: " + reason }
+        // The link reports that it offers folders, not that SLICC mounted each one.
+        let offered = session.access.folders.contains { $0.path == folder.path }
+        return folder.path + (offered ? " · Offered to SLICC" : " · Not shared")
     }
 
     private var agentsSection: some View {

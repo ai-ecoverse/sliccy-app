@@ -141,9 +141,12 @@ are allowed (slicc-cli's [Host folders](https://github.com/ai-ecoverse/slicc-cli
 The name is always given, and the app keeps `/`, `\`, `:`, control characters, `.`,
 `..` and `ro` out of it, so the CLI reads the path, name and mode back unchanged.
 Only switched-on folders that exist at launch are offered. The default flow's `linked`
-event has no `resources`, so the app reports those folders as shared when `caps` lists
-`fs`; a folder the CLI fences (one holding keys) is skipped with a status line. A
-folder change relinks, as other access changes do.
+event has no `resources`, and its `fs` cap doesn't say which folders were taken. The
+CLI reports each one it skips (one holding keys, say) only on stderr, as
+`--mount <spec>: <reason>, skipping`. The app matches that status line on the exact
+spec it passed and leaves the folder out, with the reason. The other folders show as
+offered while `caps` lists `fs`, never as confirmed mounts. A folder change relinks,
+as other access changes do. So does a Sliccstart import into a linked session.
 
 **Handoff from Sliccstart.** Sliccstart opens Sliccy with `--from-sliccstart`
 (`NSWorkspace.OpenConfiguration.arguments`, so only a newly started Sliccy sees it).

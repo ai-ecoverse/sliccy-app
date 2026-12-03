@@ -23,8 +23,21 @@ struct LocalAccessOptions: Codable, Equatable, Sendable {
     static let localPolicy = "every public address, this machine, and the local network"
     static let blockedPolicy = localPolicy + "; also denies " + blockedNetworks.joined(separator: ", ")
 
-    /// The default flow's `linked` event has no `resources`. Its `fs` cap says that the
-    /// link offers folders; the CLI skips one that holds keys and says so on stderr.
+    /// The default flow's `linked` event has no `resources`. Its `fs` cap says only that the
+    /// link offers some folder, not which, so `offered` must already leave out the folders the
+    /// CLI said on stderr that it skipped (`skippedFolder(in:offered:)`).
+    /// The folder a CLI status line says it skipped, `--mount <spec>: <reason>, skipping`,
+    /// with the reason. Lines are matched on the exact spec the app passed.
+    static func skippedFolder(in line: String, offered: [FolderGrant]) -> (path: String, reason: String)? {
+        guard line.hasSuffix(", skipping") else { return nil }
+        for folder in offered {
+            let prefix = "--mount \(folder.mountSpec): "
+            guard line.hasPrefix(prefix) else { continue }
+            return (folder.path, String(line.dropFirst(prefix.count).dropLast(", skipping".count)))
+        }
+        return nil
+    }
+
     func resources(from event: CLIEvent, browser: CLIResources.Browser?, offered: [FolderGrant] = []) -> CLIResources? {
         guard event.kind == "linked", let caps = event.caps, let policy = event.policy else { return nil }
         // Only report a policy state understood by this adapter. Never show a requested

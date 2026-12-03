@@ -127,6 +127,7 @@ extension WorkspaceStore {
                     let access = self.session(id)?.localAccess ?? .init()
                     let folders = access.offeredFolders()
                     self.offeredFolders[id] = folders
+                    self.skippedFolders[id] = nil
                     invocation = .localBrowser(profile: profile, browser: self.session(id)?.localBrowserChoice ?? .chrome, access: access,
                                                folders: folders, offerCredentials: self.credentialOffers.contains(id))
                 } else if let join {
@@ -200,7 +201,7 @@ extension WorkspaceStore {
             if event.kind == "link-lost" { notice(message, id: id) }
         case "linked":
             let local = session(id)?.localBrowserProfile != nil
-            let resources = event.resources ?? (local ? (session(id)?.localAccess ?? .init()).resources(from: event, browser: attachedBrowsers[id], offered: offeredFolders[id] ?? []) : nil)
+            let resources = event.resources ?? (local ? (session(id)?.localAccess ?? .init()).resources(from: event, browser: attachedBrowsers[id], offered: sharedFolders(id)) : nil)
             if local, let tab = event.tab, BrowserTabClient.isSLICCTab(tab) { localTabURLs[id] = tab }
             clearLinkWait(id)
             update(id) {
@@ -236,6 +237,7 @@ extension WorkspaceStore {
         localBrowserEndpoints[id] = nil
         attachedBrowsers[id] = nil
         offeredFolders[id] = nil
+        skippedFolders[id] = nil
         localTabURLs[id] = nil
         credentialTasks.removeValue(forKey: id)?.cancel()
         if var credentials = credentialAccess[id] {
