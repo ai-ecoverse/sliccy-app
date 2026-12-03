@@ -108,28 +108,64 @@ struct InstanceOverviewView: View {
                 }
             }
             section("Folders") {
-                if session.access.folders.isEmpty {
-                    Text("No folders added").font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
-                }
-                ForEach(session.access.folders) { folder in
-                    switchRow(folder.name, detail: folder.path, symbol: "folder", binding: Binding(
-                        get: { folder.isEnabled },
-                        set: { store.setDemoFolder(folder.id, enabled: $0, for: session.id) }
-                    ), enabled: editable)
-                    switchRow("Allow changes", detail: folder.readOnly ? "Read only" : "Read & write", symbol: "pencil", binding: Binding(
-                        get: { !folder.readOnly },
-                        set: { store.setDemoFolder(folder.id, readOnly: !$0, for: session.id) }
-                    ), enabled: editable && folder.isEnabled)
-                    if folder.id != session.access.folders.last?.id { Divider() }
-                }
-                Button {
-                    FolderPicker.choose { url in if let url { store.addDemoFolder(url, for: session.id) } }
-                } label: { Label("Add Folder…", systemImage: "plus") }
-                    .buttonStyle(.borderless).padding(.vertical, 10).disabled(!editable)
+                if local { localFolders } else { demoFolders }
             }
-            Text(editable ? "Changes apply immediately to the demo. No real permissions or credentials change." : local ? "Access changes reconnect the CLI and interrupt its active streams. Your browser stays open. Shell access runs as your Mac user; SFTP also enables shell access." : "Credential controls apply to this CLI process. Other resource grants are read-only.")
+            Text(editable ? "Changes apply immediately to the demo. No real permissions or credentials change." : local ? "Access and folder changes reconnect the CLI and interrupt its active streams. Your browser stays open. Shell access runs as your Mac user; SFTP also enables shell access. SLICC mounts a shared folder by its name." : "Credential controls apply to this CLI process. Other resource grants are read-only.")
                 .font(.caption2).foregroundStyle(.secondary)
         }
+    }
+
+    @ViewBuilder private var demoFolders: some View {
+        if session.access.folders.isEmpty {
+            Text("No folders added").font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
+        }
+        ForEach(session.access.folders) { folder in
+            switchRow(folder.name, detail: folder.path, symbol: "folder", binding: Binding(
+                get: { folder.isEnabled },
+                set: { store.setDemoFolder(folder.id, enabled: $0, for: session.id) }
+            ), enabled: editable)
+            switchRow("Allow changes", detail: folder.readOnly ? "Read only" : "Read & write", symbol: "pencil", binding: Binding(
+                get: { !folder.readOnly },
+                set: { store.setDemoFolder(folder.id, readOnly: !$0, for: session.id) }
+            ), enabled: editable && folder.isEnabled)
+            if folder.id != session.access.folders.last?.id { Divider() }
+        }
+        Button {
+            FolderPicker.choose { url in if let url { store.addDemoFolder(url, for: session.id) } }
+        } label: { Label("Add Folder…", systemImage: "plus") }
+            .buttonStyle(.borderless).padding(.vertical, 10).disabled(!editable)
+    }
+
+    /// Requested folders, offered with `--mount` when the session links.
+    @ViewBuilder private var localFolders: some View {
+        let folders = session.localAccess?.folders ?? []
+        let canEdit = store.canEditLocalFolders(session.id)
+        if folders.isEmpty {
+            Text("No folders shared").font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
+        }
+        ForEach(folders) { folder in
+            switchRow(folder.name, detail: localFolderDetail(folder), symbol: "folder", binding: Binding(
+                get: { folder.isEnabled },
+                set: { store.setLocalFolder(folder.id, enabled: $0, for: session.id) }
+            ), enabled: canEdit)
+            switchRow("Allow changes", detail: folder.readOnly ? "Read only" : "Read & write", symbol: "pencil", binding: Binding(
+                get: { !folder.readOnly },
+                set: { store.setLocalFolder(folder.id, readOnly: !$0, for: session.id) }
+            ), enabled: canEdit && folder.isEnabled)
+            if folder.id != folders.last?.id { Divider() }
+        }
+        Button {
+            FolderPicker.choose(message: FolderPicker.localMessage) { url in if let url { store.addLocalFolder(url, for: session.id) } }
+        } label: { Label("Add Folder…", systemImage: "plus") }
+            .buttonStyle(.borderless).padding(.vertical, 10).disabled(!canEdit)
+    }
+
+    private func localFolderDetail(_ folder: FolderGrant) -> String {
+        guard folder.isEnabled, connected else { return folder.path }
+        if let reason = store.skippedFolders[session.id]?[folder.path] { return folder.path + " · Not shared: " + reason }
+        // The link reports that it offers folders, not that SLICC mounted each one.
+        let offered = session.access.folders.contains { $0.path == folder.path }
+        return folder.path + (offered ? " · Offered to SLICC" : " · Not shared")
     }
 
     private var agentsSection: some View {

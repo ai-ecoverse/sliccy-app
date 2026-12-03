@@ -6,6 +6,13 @@ struct ContentView: View {
     @State private var search = ""
     @State private var removing: UUID?
     @State private var renaming: Session?
+    @State private var defaultBrowser = DefaultBrowserRegistration()
+
+    /// After a Sliccstart handoff, once, unless Sliccy already is the default browser.
+    /// Development builds can't register, so they don't ask.
+    private var offeringDefaultBrowser: Bool {
+        store.offersDefaultBrowser && defaultBrowser.canRegister && !defaultBrowser.isDefault && !defaultBrowser.requesting
+    }
 
     private var selectedSession: Session? { UUID(uuidString: selection).flatMap { store.session($0) } }
 
@@ -29,6 +36,23 @@ struct ContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if store.isDemo && selectedSession?.isLive != true { DemoBanner() }
+            }
+            .alert("Make Sliccy your default browser?", isPresented: Binding(get: { offeringDefaultBrowser }, set: { _ in })) {
+                Button("Make Sliccy Default Browser…") {
+                    store.finishDefaultBrowserOffer()
+                    Task {
+                        await defaultBrowser.makeDefault()
+                        if let message = defaultBrowser.message { store.errorMessage = message }
+                    }
+                }
+                Button("Not Now", role: .cancel) { store.finishDefaultBrowserOffer() }
+            } message: {
+                Text("Links you open in other apps then go to SLICC's browser. macOS asks you to confirm. You can change this later in Settings → General.")
+            }
+            .onChange(of: store.offersDefaultBrowser, initial: true) { _, offered in
+                guard offered else { return }
+                defaultBrowser.refresh()
+                if defaultBrowser.isDefault { store.finishDefaultBrowserOffer() }
             }
         }
         .searchable(text: $search, prompt: "Find sessions and apps")

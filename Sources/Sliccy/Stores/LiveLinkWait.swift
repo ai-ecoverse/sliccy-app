@@ -23,6 +23,7 @@ extension WorkspaceStore {
         lines.append(line)
         if lines.count > Self.statusLineCount { lines.removeFirst(lines.count - Self.statusLineCount) }
         cliStatus[id] = lines
+        noteSkippedFolder(line, id: id)
         guard let session = session(id), session.isLive,
               session.connection == .connecting || session.connection == .reconnecting else { return }
         showDerivedMessage(linkWaiting.contains(id) ? linkWaitMessage(id) : "SLICC: " + line, id: id)
@@ -113,5 +114,27 @@ extension WorkspaceStore {
     static func sentence(_ text: String) -> String {
         guard let last = text.last, !".!?…".contains(last) else { return text }
         return text + "."
+    }
+}
+
+extension WorkspaceStore {
+    /// Offered folders the CLI hasn't said it skipped.
+    func sharedFolders(_ id: UUID) -> [FolderGrant] {
+        let skipped = skippedFolders[id] ?? [:]
+        return (offeredFolders[id] ?? []).filter { skipped[$0.path] == nil }
+    }
+
+    /// The CLI reads `--mount` folders before it links and reports the ones it skips (a folder
+    /// that holds keys, say) only on stderr. A skip that is drained after `linked` removes the
+    /// folder from the reported grants too.
+    func noteSkippedFolder(_ line: String, id: UUID) {
+        guard let skip = LocalAccessOptions.skippedFolder(in: line, offered: offeredFolders[id] ?? []) else { return }
+        skippedFolders[id, default: [:]][skip.path] = skip.reason
+        update(id) { session in
+            guard var resources = session.effectiveResources else { return }
+            resources.mounts.removeAll { $0.path == skip.path }
+            session.effectiveResources = resources
+            session.access = resources.access
+        }
     }
 }

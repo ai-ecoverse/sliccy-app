@@ -136,6 +136,32 @@ profiles pass `--page https://www.sliccy.ai/7/`; the bare origin redirects (to
 sliccy.com without six's service worker). Inventory (`agents --cdp … --origin`) and
 tab activation use the same origin.
 
+Shared folders go to the CLI as `--mount <path>:<name>`, with `:ro` unless changes
+are allowed (slicc-cli's [Host folders](https://github.com/ai-ecoverse/slicc-cli/blob/v1.68.0/README.md#host-folders)).
+The name is always given, and the app keeps `/`, `\`, `:`, control characters, `.`,
+`..` and `ro` out of it, so the CLI reads the path, name and mode back unchanged.
+Only switched-on folders that exist at launch are offered. The default flow's `linked`
+event has no `resources`, and its `fs` cap doesn't say which folders were taken. The
+CLI reports each one it skips (one holding keys, say) only on stderr, as
+`--mount <spec>: <reason>, skipping`. The app matches that status line on the exact
+spec it passed and leaves the folder out, with the reason. The other folders show as
+offered while `caps` lists `fs`, never as confirmed mounts. A folder change relinks,
+as other access changes do. So does a Sliccstart import into a linked session.
+
+**Handoff from Sliccstart.** Sliccstart opens Sliccy with `--from-sliccstart`
+(`NSWorkspace.OpenConfiguration.arguments`, so only a newly started Sliccy sees it).
+Sliccy then starts or links the session in six's profile (`--profile six`, as above):
+the CLI opens `/7/`, where the BIOS moves the six profile into seven in place. A
+session for that profile is reused, so a second launch with the argument links the
+same session, and a linked one is left alone. The first handoff reads Sliccstart's
+`com.slicc.sliccstart` defaults with `CFPreferencesCopyAppValue`, never writing them:
+each line of `autoMountTable` (`<os-path>:<slicc-path>`, parsed as slicc's
+`MountTablePreference`) becomes a read-and-write folder named after the last part of
+its SLICC path, which is the CLI's own hint for six's `--mount` form.
+`launchBrowserAtStartup` (or the older `autoLaunchAppId`) has no equivalent, because
+Sliccy never links a session by itself. `sliccy.sliccstart.imported` makes the
+import happen once.
+
 If `linked` doesn't follow seven's `attached`/`launched` within 20 seconds, the
 session shows Waiting for SLICC and explains that the tab hasn't linked, with the
 latest status line, and suggests closing duplicate SLICC tabs and Retry Connection.

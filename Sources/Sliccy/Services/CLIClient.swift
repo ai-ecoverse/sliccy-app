@@ -59,7 +59,9 @@ struct CLIInvocation: Sendable {
 
     static func usesSixHome(_ profile: String) -> Bool { profile == "six" || profile.hasPrefix("six:") }
 
-    static func localBrowser(profile: String, browser: LocalBrowserChoice = .chrome, access: LocalAccessOptions = .init(), offerCredentials: Bool = false) -> Self {
+    /// `folders` are the grants to offer, already checked (`LocalAccessOptions.offeredFolders`).
+    static func localBrowser(profile: String, browser: LocalBrowserChoice = .chrome, access: LocalAccessOptions = .init(),
+                             folders: [FolderGrant] = [], offerCredentials: Bool = false) -> Self {
         // In six's profile the CLI picks its own page and only adopts tabs on its app
         // routes; an explicit --page would make it accept any tab on the origin.
         // --origin keeps the accepted origin explicit without changing the page.
@@ -70,6 +72,7 @@ struct CLIInvocation: Sendable {
         if !access.network {
             arguments += ["--no-kernel", "--deny", LocalAccessOptions.blockedNetworks.joined(separator: ",")]
         }
+        for folder in folders where folder.isEnabled { arguments += ["--mount", folder.mountSpec] }
         if access.shell {
             arguments += [access.sftp ? "--sftp" : "--no-sftp", "--runner", "/bin/zsh", "-c", "--"]
         }

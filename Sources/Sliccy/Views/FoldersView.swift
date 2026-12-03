@@ -9,7 +9,7 @@ struct FoldersView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 PageHeading(title: "Shared Folders", subtitle: "A clear view of what leaves this Mac.")
-                Text(store.isDemo ? "Folder access belongs to a session. Choose an instance to switch folder access on or off." : "Folder access is reported by each connected runtime. This app does not offer local folders yet.")
+                Text(store.isDemo ? "Folder access belongs to a session. Choose an instance to switch folder access on or off." : "Folder access is reported by each connected runtime. Local sessions share the folders switched on in their access view while they are linked.")
                     .font(.callout).foregroundStyle(.secondary)
                 if sharing.isEmpty {
                     ContentUnavailableView("No shared folders", systemImage: "folder", description: Text(store.isDemo ? "Add a folder from an instance’s entitlement view." : "No connected runtime has reported shared folders."))
