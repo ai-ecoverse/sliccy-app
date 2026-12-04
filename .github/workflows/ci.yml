@@ -53,6 +53,8 @@ jobs:
           node-version: '26.13.1'
           cache: npm
       - run: npm ci --ignore-scripts
+      - name: Verify both bundled CLI pins
+        run: ./script/fetch_cli.sh amd64 && ./script/fetch_cli.sh arm64
       - name: Record test source
         run: |
           mkdir -p "$RUNNER_TEMP/ci-evidence"

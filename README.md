@@ -12,7 +12,7 @@ Xcode 27 / Swift 6.2 or newer. SwiftPM resolves Sparkle for app updates.
 
 ```sh
 ./script/local_build.sh --check  # macOS / selected Xcode prerequisites only
-./script/local_build.sh          # fetch pinned CLI v1.68.0, build; do not launch
+./script/local_build.sh          # fetch pinned CLI, build; do not launch
 open dist/Sliccy.app             # launch when ready
 ```
 
@@ -143,7 +143,7 @@ The Sparkle build number is one greater than the larger of the previous publishe
 
 Node 24.15+ and `npm ci --ignore-scripts && npm test` run the release-tool checks. `npm run release` is restricted to the upstream main-push CI context. The Sparkle private key stays in the GitHub `signing` environment; it is never committed. See [Sparkle's integration guide](https://sparkle-project.org/documentation/) for the update model.
 
-The CLI is pinned and checksum/signature-verified by `script/fetch_cli.sh`. This repository currently has no Renovate rule for that pin; updating it requires reviewing the version and both architecture hashes. At runtime, Sliccy does not independently download CLI updates: the bundled CLI updates with the signed app through Sparkle. A custom executable selected in Settings → Runtime remains selected across app updates and is managed separately.
+The CLI is pinned and checksum/signature-verified by `script/fetch_cli.sh`. Renovate opens a `fix(deps)` PR for each new slicc-cli release that moves the release tag and both architecture hashes together (taken from the release's `SHA256SUMS`); CI downloads both pinned binaries and checks them against the hashes and the Developer ID requirement. Merging it cuts a patch release. At runtime, Sliccy does not independently download CLI updates: the bundled CLI updates with the signed app through Sparkle. Sliccy runs every CLI with `SLICC_NO_UPDATE_CHECK=1`, so neither the bundled CLI nor a custom one checks for updates or prints update notices. A custom executable selected in Settings → Runtime remains selected across app updates and is managed separately.
 
 ### Coming from Sliccstart
 

@@ -3,11 +3,29 @@
   "extends": ["github>ai-ecoverse/slicc-shared-web"],
   "automerge": false,
   "enabledManagers": ["npm", "github-actions", "swift", "custom.regex"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The slicc CLI release bundled into Sliccy.app. Each script/fetch_cli.sh pin is a release tag and the SHA-256 of one asset, annotated on the line above. github-release-attachments finds that digest in the current release's SHA256SUMS and writes the new release's digest for the same asset.",
+      "managerFilePatterns": ["/^script/fetch_cli\\.sh$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z0-9_]+='(?<currentValue>v\\d[^\\s']*) (?<currentDigest>[a-f0-9]{64})'"
+      ],
+      "versioningTemplate": "semver-coerced"
+    }
+  ],
   "packageRules": [
     {
       "description": "Native app/toolchain and signing dependencies require review; keep shared age/pin/group rules without automatic merges or releases.",
       "matchPackageNames": ["*"],
       "automerge": false
+    },
+    {
+      "description": "Both architecture pins of the bundled CLI move together in one reviewed PR. The bundled CLI only reaches users in a Sliccy release, so the bump is a fix: semantic-release cuts a patch release when it merges.",
+      "matchDatasources": ["github-release-attachments"],
+      "matchPackageNames": ["ai-ecoverse/slicc-cli"],
+      "groupName": "bundled slicc CLI",
+      "semanticCommitType": "fix"
     }
   ]
 }

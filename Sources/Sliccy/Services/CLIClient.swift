@@ -237,11 +237,21 @@ final class CLIProcess {
     private var timeout: Task<Void, Never>?
     var runningPID: Int32? { process.isRunning ? process.processIdentifier : nil }
 
+    /// The app's environment, with the CLI's own update check off: the bundled CLI
+    /// updates only with the app (`slicc update` would break the bundle's signature),
+    /// and a CLI chosen in Settings → Runtime is updated by whoever installed it.
+    nonisolated static func environment(_ base: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+        var environment = base
+        environment["SLICC_NO_UPDATE_CHECK"] = "1"
+        return environment
+    }
+
     func start(executable: String, invocation: CLIInvocation, deadline: Duration? = nil,
                status capture: CLIStatusCapture? = nil) throws -> AsyncThrowingStream<Data, Error> {
         guard FileManager.default.isExecutableFile(atPath: executable) else { throw CLIError.missing }
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = invocation.arguments
+        process.environment = Self.environment()
         process.standardOutput = output
         let errors = capture.map { _ in Pipe() }
         process.standardError = errors ?? FileHandle.nullDevice
