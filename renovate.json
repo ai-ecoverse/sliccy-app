@@ -21,11 +21,14 @@
       "automerge": false
     },
     {
-      "description": "Both architecture pins of the bundled CLI move together in one reviewed PR. The bundled CLI only reaches users in a Sliccy release, so the bump is a fix: semantic-release cuts a patch release when it merges.",
+      "description": "Both architecture pins of the bundled CLI move together in one PR. The bundled CLI only reaches users in a Sliccy release, so the bump is a fix: semantic-release cuts a patch release when it merges. These PRs merge themselves: the pins are checksum- and Developer-ID-verified, and CI fetches both architectures. Renovate merges only once every check and review status on the PR is green; GitHub's platform automerge is off because main has no required checks, so it could merge before CI finishes.",
       "matchDatasources": ["github-release-attachments"],
       "matchPackageNames": ["ai-ecoverse/slicc-cli"],
       "groupName": "bundled slicc CLI",
-      "semanticCommitType": "fix"
+      "semanticCommitType": "fix",
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": false
     }
   ]
 }
