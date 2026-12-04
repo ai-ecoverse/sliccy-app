@@ -153,7 +153,7 @@ test('semantic-release plans from a published tag without writing a tag in dry-r
 
 test('workflow Actions token uses semantic-release installation-token Git authentication', async () => {
   const { default: getGitAuthUrl } = await import(
-    '../../node_modules/semantic-release/lib/get-git-auth-url.js'
+    '../../node_modules/@semantic-release/core/lib/get-git-auth-url.js'
   );
   const directory = mkdtempSync(join(tmpdir(), 'sliccy-auth-fixture-'));
   try {
