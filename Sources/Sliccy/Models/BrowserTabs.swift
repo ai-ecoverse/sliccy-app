@@ -115,7 +115,7 @@ enum TabCommandError: LocalizedError, Equatable {
         case .timeout: "The browser did not answer in time."
         case .oversized: "playwright-cli returned more data than expected."
         case .failed(let message): message
-        case .teleportUnsupported: "This playwright-cli can't teleport tabs yet. Install a build with teleport (slicc-cdp#1243)."
+        case .teleportUnsupported: "This playwright-cli can't move tabs. Choose playwright-cli 2.17 or later in Settings → Runtime, or the one bundled with Sliccy."
         case .gone: "The tab is no longer open."
         case .originalLeftOpen(let reason): "The tab arrived, but the original couldn’t be closed: \(reason)"
         }

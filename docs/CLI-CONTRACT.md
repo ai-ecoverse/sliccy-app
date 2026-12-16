@@ -181,8 +181,8 @@ token, so the UI says that other programs on this Mac can use it while it runs.
 "Stop", disconnecting, link closure and quitting end the bridge; seven's browser and
 tabs stay open. Exit 3 asks for Browser in seven's Linked devices; exit 1 suggests an update.
 
-Tab operations run playwright-cli (Settings → Runtime; default: the app bundle, then
-`~/.local/bin/playwright-cli`) with `--cdp <endpoint>` and a per-instance `-s=sliccy-…`
+Tab operations run playwright-cli (Settings → Runtime; default: the bundled v2.17.0 from
+`script/fetch_playwright_cli.sh`, then `~/.local/bin/playwright-cli`) with `--cdp <endpoint>` and a per-instance `-s=sliccy-…`
 session, so Sliccy's current tab never changes the user's own playwright-cli sessions:
 
 - list: `tab-list`, parsed from `N: [targetId] url "title" (active)`, refreshed every
@@ -195,9 +195,15 @@ session, so Sliccy's current tab never changes the user's own playwright-cli ses
   `teleport --from -` on the destination with the document on stdin, then `tab-close`
   on the source. The document stays in memory and never reaches argv, disk or logs.
   A failed load leaves the original open; a failed close is reported as such.
-  Builds without teleport (released 1.54) are detected and explained.
+  Builds without teleport (before 2.17.0) are detected and explained.
 - reorder: not available live. CDP can read tab-strip order (Chrome 150+ embedderData)
   but has no command to change it. Demo instances reorder in memory.
+
+Favicons: seven's bridge lists targets without `faviconUrl`, so the Mac fetches
+`<origin>/favicon.ico`, falling back to the home page's `<link rel=icon>` (no mask icons),
+with an ephemeral session: no cookies, credentials or URL cache, 512 KiB per icon, only
+http(s) origins, once per origin per launch. This reveals the tabs' hosts to those hosts
+from the Mac's network, not the browser's.
 
 playwright-cli's stderr is shown as its last non-empty line, since usage errors print
 help first. `BrowserTabsLiveTests` is an opt-in end-to-end test against two disposable
@@ -244,6 +250,10 @@ not enable native screen grants; runtime screen pins and capture scopes remain
 disabled pending native validation. The build script bundles it if present;
 otherwise Settings can select an installed binary. App-owned CLI updates must go through app packaging; the app starts every CLI with
 `SLICC_NO_UPDATE_CHECK=1`.
+
+`script/fetch_playwright_cli.sh` does the same for the playwright-cli release from
+ai-ecoverse/slicc-cdp (identifier `ai.sliccy.playwright-cli`), also bumped by Renovate.
+Only the app build bundles it; diagnostic fixtures keep their pinned resources.
 
 ## Pending CLI / seven work
 

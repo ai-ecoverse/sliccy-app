@@ -76,6 +76,7 @@ async function prepareRelease(context, execute = run) {
   execute('python3', ['script/cache_sparkle.py'], context);
   execute('/usr/bin/xcrun', ['swift', 'test'], context);
   execute('./script/fetch_cli.sh', [], context);
+  execute('./script/fetch_playwright_cli.sh', [], context);
   execute('./script/build_and_run.sh', ['--build'], context);
   execute('./script/ci_sign.sh', ['dist/Sliccy.app', 'artifacts/signed'], context);
   execute('python3', ['script/prepare_release.py', 'artifacts/signed'], context);

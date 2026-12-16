@@ -106,6 +106,14 @@ if [[ -x "$ROOT_DIR/.build/tools/slicc" ]]; then
   # Preserve the upstream Developer ID signature and CodeDirectory identity.
   /usr/bin/codesign --verify --strict "$APP_BUNDLE/Contents/Resources/slicc"
 fi
+# Browser tabs use playwright-cli. Diagnostic fixtures pin their exact resources, so
+# only the app build (build 1) bundles it.
+if [[ "$BUILD_NUMBER" == 1 && -x "$ROOT_DIR/.build/tools/playwright-cli" ]]; then
+  mkdir -p "$APP_BUNDLE/Contents/Resources"
+  copy_executable "$ROOT_DIR/.build/tools/playwright-cli" "$APP_BUNDLE/Contents/Resources/playwright-cli"
+  # Preserve the upstream Developer ID signature and CodeDirectory identity.
+  /usr/bin/codesign --verify --strict "$APP_BUNDLE/Contents/Resources/playwright-cli"
+fi
 if [[ "${SLICCY_SNAPSHOT_PROOF:-0}" == 1 ]]; then
   [[ -f "$ROOT_DIR/.build/tools/slicc-snapshot-amd64" ]] || { echo 'Fixed snapshot resource missing.' >&2; exit 2; }
   cp "$ROOT_DIR/.build/tools/slicc-snapshot-amd64" "$APP_BUNDLE/Contents/Resources/slicc-snapshot-amd64"

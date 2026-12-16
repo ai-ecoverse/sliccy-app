@@ -13,12 +13,14 @@ enum TabRunner {
         return FileManager.default.homeDirectoryForCurrentUser.appending(path: ".local/bin/playwright-cli").path
     }
 
+    /// Blocking pipe I/O runs on GCD threads, never on Swift's cooperative pool: with
+    /// several commands in flight, a starved stdin writer would leave `teleport --from -`
+    /// waiting for input forever.
     static func run(_ executable: String, _ command: TabCommand, deadline: Duration = .seconds(20)) async throws -> Result {
         guard FileManager.default.isExecutableFile(atPath: executable) else { throw TabCommandError.missing }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = command.arguments
-        // playwright-cli may read the environment for a default endpoint; --cdp always wins.
         let output = Pipe(), errors = Pipe(), input = Pipe()
         process.standardOutput = output
         process.standardError = errors
@@ -27,28 +29,35 @@ enum TabRunner {
         try? output.fileHandleForWriting.close()
         try? errors.fileHandleForWriting.close()
         try? input.fileHandleForReading.close()
-        let writer = input.fileHandleForWriting
-        let data = command.input
-        Task.detached { defer { try? writer.close() }; try? writer.write(contentsOf: data) }
-        let timer = Task.detached {
-            try? await Task.sleep(for: deadline)
-            guard !Task.isCancelled else { return false }
-            if process.isRunning { process.terminate() }
-            return true
-        }
-        let stdoutTask = Task.detached { drain(output.fileHandleForReading) }
-        let stderrTask = Task.detached { drain(errors.fileHandleForReading) }
+        let timedOut = Flag()
+        let timer = DispatchWorkItem { if process.isRunning { timedOut.set(); process.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + deadline.seconds, execute: timer)
         return try await withTaskCancellationHandler {
-            let out = await stdoutTask.value
-            let err = await stderrTask.value
-            await Task.detached { process.waitUntilExit() }.value
-            timer.cancel()
-            if await timer.value { throw TabCommandError.timeout }
-            guard let out, let err else { throw TabCommandError.oversized }
-            return Result(status: process.terminationStatus, stdout: out, stderr: String(decoding: err, as: UTF8.self))
+            try await withCheckedThrowingContinuation { continuation in
+                let group = DispatchGroup()
+                let box = Box()
+                let writer = input.fileHandleForWriting, data = command.input
+                DispatchQueue.global().async(group: group) { try? writer.write(contentsOf: data); try? writer.close() }
+                DispatchQueue.global().async(group: group) { box.out = drain(output.fileHandleForReading) }
+                DispatchQueue.global().async(group: group) { box.err = drain(errors.fileHandleForReading) }
+                group.notify(queue: .global()) {
+                    process.waitUntilExit()
+                    timer.cancel()
+                    if timedOut.value { continuation.resume(throwing: TabCommandError.timeout); return }
+                    guard let out = box.out, let err = box.err else { continuation.resume(throwing: TabCommandError.oversized); return }
+                    continuation.resume(returning: Result(status: process.terminationStatus, stdout: out, stderr: String(decoding: err, as: UTF8.self)))
+                }
+            }
         } onCancel: {
             if process.isRunning { process.terminate() }
         }
+    }
+
+    private final class Box: @unchecked Sendable { var out: Data?; var err: Data? }
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock(); private var raised = false
+        func set() { lock.withLock { raised = true } }
+        var value: Bool { lock.withLock { raised } }
     }
 
     /// Runs and returns stdout as text, or throws playwright-cli's first stderr line.
@@ -58,14 +67,19 @@ enum TabRunner {
         return String(decoding: result.stdout, as: UTF8.self)
     }
 
+    /// Reads to EOF. Past the limit it keeps reading (and discarding) so the child can't block on a full pipe.
     private static func drain(_ handle: FileHandle) -> Data? {
         defer { try? handle.close() }
         var data = Data()
+        var overflow = false
         while true {
             let chunk = handle.availableData
-            if chunk.isEmpty { return data }
-            data.append(chunk)
-            if data.count > limit { return nil }
+            if chunk.isEmpty { return overflow || data.count > limit ? nil : data }
+            if data.count <= limit { data.append(chunk) } else { overflow = true }
         }
     }
+}
+
+private extension Duration {
+    var seconds: Double { Double(components.seconds) + Double(components.attoseconds) / 1e18 }
 }

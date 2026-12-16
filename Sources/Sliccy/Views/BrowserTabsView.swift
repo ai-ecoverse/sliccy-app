@@ -83,10 +83,7 @@ struct BrowserTabsView: View {
     private func row(_ tab: BrowserTab) -> some View {
         let busy = state?.busy.contains(tab.id) == true
         return HStack(spacing: 10) {
-            Image(systemName: tab.isActive ? "macwindow" : "globe")
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(tab.isActive ? Color.accentColor : Color.secondary)
-                .frame(width: 22)
+            TabIcon(favicons: store.favicons, tab: tab).frame(width: 22, height: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(tab.displayTitle).font(.callout).fontWeight(tab.isActive ? .semibold : .regular).lineLimit(1)
                 Text(tab.url).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -138,7 +135,7 @@ struct BrowserTabsView: View {
         HStack {
             Text(session.isLive
                  ? "Click to bring a tab to the front, swipe to close, or drag it onto another live instance to teleport it with its cookies and storage. \(store.liveReorderUnsupported)"
-                 : "Click to bring a tab to the front, drag to reorder, swipe to close, or drag it onto another instance in the sidebar. Simulated tabs; no pages load.")
+                 : "Click to bring a tab to the front, drag to reorder, swipe to close, or drag it onto another instance in the sidebar. Simulated tabs: no pages load, only site icons are fetched.")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if session.isLive {
@@ -150,5 +147,33 @@ struct BrowserTabsView: View {
 
     private func placeholder(_ text: String) -> some View {
         Text(text).font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
+    }
+}
+
+/// The site's favicon, or a globe until (or unless) one loads. The front tab gets an accent ring.
+/// In dark mode icons sit on a light tile, since many are drawn for light tab strips.
+private struct TabIcon: View {
+    let favicons: FaviconCache
+    let tab: BrowserTab
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Group {
+            if let image = favicons.image(for: tab.url) {
+                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                    .frame(width: 16, height: 16)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                    .padding(2)
+                    .background(scheme == .dark ? Color.white.opacity(0.88) : Color.clear, in: RoundedRectangle(cornerRadius: 4))
+            } else {
+                Image(systemName: "globe").symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(tab.isActive ? Color.accentColor : Color.secondary)
+            }
+        }
+        .frame(width: 22, height: 22)
+        .overlay {
+            if tab.isActive { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor, lineWidth: 1.5) }
+        }
+        .accessibilityHidden(true)
     }
 }

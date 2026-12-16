@@ -69,6 +69,7 @@ final class WorkspaceStore {
     var credentialSession: UUID?
     var browserTabs: [UUID: BrowserTabsState] = [:]
     var draggingTab: TabDragPayload?
+    @ObservationIgnored let favicons = FaviconCache()
     var playwrightExecutable: String {
         didSet { defaults?.set(playwrightExecutable, forKey: "sliccy.playwright.path") }
     }

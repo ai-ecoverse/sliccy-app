@@ -150,6 +150,32 @@ struct BrowserTabsTests {
         #expect(CLIInvocation.cdp(join: "https://h/join/t").input == Data("https://h/join/t\n".utf8))
     }
 
+    /// Many concurrent commands that wait on stdin (as `teleport --from -` does) must all
+    /// finish: blocking pipe I/O can't starve the stdin writers.
+    @Test func concurrentCommandsWithInputDoNotStarve() async throws {
+        let results = try await withThrowingTaskGroup(of: Bool.self) { group in
+            for index in 0..<48 {
+                group.addTask {
+                    let input = Data("document \(index)\n".utf8)
+                    let result = try await TabRunner.run("/bin/cat", .init(arguments: [], input: input), deadline: .seconds(10))
+                    return result.status == 0 && result.stdout == input
+                }
+            }
+            var all: [Bool] = []
+            for try await ok in group { all.append(ok) }
+            return all
+        }
+        #expect(results.count == 48 && results.allSatisfy { $0 })
+    }
+
+    @Test func runnerTimesOutAndReportsStderr() async throws {
+        await #expect(throws: TabCommandError.timeout) {
+            _ = try await TabRunner.run("/bin/sleep", .init(arguments: ["5"]), deadline: .milliseconds(200))
+        }
+        let failed = try await TabRunner.run("/bin/sh", .init(arguments: ["-c", "echo nope >&2; exit 3"]))
+        #expect(failed.status == 3 && failed.stderr == "nope\n")
+    }
+
     @Test func teleportFailuresAreExplained() {
         #expect(TabCommandError.from(status: 1, stderr: "playwright-cli teleport: not implemented yet\n") == .teleportUnsupported)
         let released = "\nplaywright-cli teleport\n\nNot implemented yet.\n\nUnknown option: --no-from\n"

@@ -72,7 +72,7 @@ struct SettingsView: View {
                         if let version = store.cliVersion { Label("slicc \(version)", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
                     }
                     TextField("playwright-cli executable", text: Binding(get: { store.playwrightExecutable }, set: { store.playwrightExecutable = $0 }))
-                    Text("Live browser tabs use playwright-cli. Teleporting a tab needs a build with the teleport command.")
+                    Text("Live browser tabs use playwright-cli. Sliccy bundles 2.17.0; moving tabs needs 2.17 or later.")
                         .font(.caption).foregroundStyle(.secondary)
                     LabeledContent("Platform", value: "Native SwiftUI · macOS 26")
                     Text("Launch SLICC in its Chrome profile on this Mac, or connect to a remote instance with a join URL. Local sessions offer Chrome and network access; remote connections offer no Mac resources by default.")

@@ -36,6 +36,14 @@ fi
 [[ -x "$input_app/Contents/MacOS/Sliccy" ]] || { echo 'App executable is missing.' >&2; exit 2; }
 [[ -x "$input_app/Contents/Resources/slicc" ]] || { echo 'Bundled CLI is missing.' >&2; exit 2; }
 /usr/bin/codesign --verify --strict "$input_app/Contents/Resources/slicc"
+build_number="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")"
+playwright_requirement='=anchor apple generic and identifier "ai.sliccy.playwright-cli" and certificate leaf[subject.OU] = "S8LB56P782"'
+if [[ "$build_number" == 1 ]]; then
+  [[ -x "$input_app/Contents/Resources/playwright-cli" ]] || { echo 'Bundled playwright-cli is missing.' >&2; exit 2; }
+  /usr/bin/codesign --verify --strict -R "$playwright_requirement" "$input_app/Contents/Resources/playwright-cli"
+elif [[ -e "$input_app/Contents/Resources/playwright-cli" ]]; then
+  echo 'Diagnostic fixtures must not bundle playwright-cli.' >&2; exit 2
+fi
 
 mkdir -p "$artifact_dir"
 artifact_dir="$(cd "$artifact_dir" && pwd)"
@@ -94,6 +102,10 @@ fi
   --entitlements "$app_entitlements" "$signed_app"
 # Preserve the upstream CLI signature and exact artifact bytes; never re-sign it.
 /usr/bin/cmp "$input_app/Contents/Resources/slicc" "$signed_app/Contents/Resources/slicc"
+if [[ "$build_number" == 1 ]]; then
+  /usr/bin/cmp "$input_app/Contents/Resources/playwright-cli" "$signed_app/Contents/Resources/playwright-cli"
+  /usr/bin/codesign --verify --strict -R "$playwright_requirement" "$signed_app/Contents/Resources/playwright-cli"
+fi
 if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" == 8 ]]; then
   /usr/bin/cmp "$input_app/Contents/Resources/slicc-snapshot-amd64" "$signed_app/Contents/Resources/slicc-snapshot-amd64"
   python3 "$(dirname "$0")/snapshot_manifest.py" "$signed_app" "$artifact_dir/snapshot-manifest.json"

@@ -12,14 +12,14 @@ Xcode 27 / Swift 6.2 or newer. SwiftPM resolves Sparkle for app updates.
 
 ```sh
 ./script/local_build.sh --check  # macOS / selected Xcode prerequisites only
-./script/local_build.sh          # fetch pinned CLI, build; do not launch
+./script/local_build.sh          # fetch pinned CLIs, build; do not launch
 open dist/Sliccy.app             # launch when ready
 ```
 
 The local build rejects proof-build flags and leaves native capture disabled.
-It requires network access to fetch the checksum-verified CLI. The CLI is bundled
-without replacing the system installation. Settings → Runtime
-can select another executable and check compatibility. The build script stages and
+It requires network access to fetch the checksum-verified slicc and playwright-cli.
+Both are bundled without replacing the system installations. Settings → Runtime
+can select other executables and check compatibility. The build script stages and
 ad-hoc signs `dist/Sliccy.app`; this is a development build, not notarized.
 The push-to-main workflow publishes a Developer-ID-signed and notarized GitHub release when conventional commits call for a release;
 see [build and signing](docs/BUILDING.md). Signing does not enable screen sharing.
@@ -76,10 +76,12 @@ with newer CLI releases. Updating it is separate from getting this local build r
   to move it there; the context menu offers the same actions, including Move to.
   Demo instances simulate tabs, and dragging reorders them. Live instances start an
   explicit, Sliccy-owned `slicc - cdp` bridge (loopback only) and use playwright-cli;
-  moving a live tab uses `playwright-cli teleport` (slicc-cdp#1243), which carries its
+  moving a live tab uses `playwright-cli teleport` (2.17.0+, bundled), which carries its
   URL, cookies, localStorage and sessionStorage in memory, then closes the original.
   Live tabs keep the browser's order: CDP has no command to move a tab in the tab strip.
   Demo and live instances never exchange tabs.
+  Tab icons come from each site's `/favicon.ico` or declared `<link rel=icon>`, fetched by
+  the Mac without cookies or a disk cache, once per origin per launch.
 - Complete vault inventories are not reported; lease metadata is not vault contents.
 - Screen selection remains demo-only. No screen is captured or OS capture permission requested.
   Credential controls send metadata-only requests to the app-owned CLI; the app never reads tokens.

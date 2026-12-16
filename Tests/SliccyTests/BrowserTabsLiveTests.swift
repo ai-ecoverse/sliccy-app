@@ -26,21 +26,21 @@ struct BrowserTabsLiveTests {
             _ = try await TabRunner.text(cli, .init(arguments: ["-s=sliccy-e2e-setup", "--cdp", a, "tab-new", "\(site)/\(page)"]))
         }
         store.refreshTabs(source)
-        try await until { store.browserTabs[source]?.tabs.contains { $0.url.hasSuffix("/two") } == true }
+        try await until(store) { store.browserTabs[source]?.tabs.contains { $0.url.hasSuffix("/two") } == true }
         let tabs = store.browserTabs[source]!.tabs
         let one = try #require(tabs.first { $0.url.hasSuffix("/one") })
         let two = try #require(tabs.first { $0.url.hasSuffix("/two") })
 
         store.activateTab(one.id, in: source)
-        try await until { store.browserTabs[source]?.tabs.first { $0.id == one.id }?.isActive == true }
+        try await until(store) { store.browserTabs[source]?.tabs.first { $0.id == one.id }?.isActive == true }
 
         store.closeTab(two.id, in: source)
-        try await until { store.browserTabs[source]?.tabs.contains { $0.id == two.id } == false }
+        try await until(store) { store.browserTabs[source]?.tabs.contains { $0.id == two.id } == false }
 
         store.refreshTabs(destination)
-        try await until { store.browserTabs[destination]?.loaded == true }
+        try await until(store) { store.browserTabs[destination]?.loaded == true }
         #expect(store.teleportTab(.init(session: source, tab: one.id), to: destination))
-        try await until(seconds: 60) {
+        try await until(store, seconds: 60) {
             store.browserTabs[source]?.tabs.contains { $0.id == one.id } == false &&
             store.browserTabs[destination]?.tabs.contains { $0.url.hasSuffix("/one") } == true
         }
@@ -53,10 +53,14 @@ struct BrowserTabsLiveTests {
         #expect(stored.contains("one"), "localStorage came along: \(stored)")
     }
 
-    private func until(seconds: Double = 20, _ condition: () -> Bool) async throws {
+    private func until(_ store: WorkspaceStore, seconds: Double = 20, _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
-            guard Date() < deadline else { Issue.record("timed out"); throw CancellationError() }
+            guard Date() < deadline else {
+                let states = store.browserTabs.values.map { "\($0.tabs.map(\.url)) \($0.message ?? "-")" }
+                Issue.record(Comment(rawValue: "timed out: \(states)"))
+                throw CancellationError()
+            }
             try await Task.sleep(for: .milliseconds(100))
         }
     }
