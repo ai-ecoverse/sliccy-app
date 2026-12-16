@@ -5,7 +5,7 @@ set -euo pipefail
 case "${1:-}" in
   --help|-h)
     echo "Usage: $0 [--check]"
-    echo 'Check prerequisites, fetch the pinned CLI, and build dist/Sliccy.app without launching it.'
+    echo 'Check prerequisites, fetch the pinned CLIs, and build dist/Sliccy.app without launching it.'
     echo '--check checks prerequisites only; it does not download, compile or sign.'
     exit 0 ;;
   ''|--check) ;;
@@ -28,6 +28,7 @@ echo "Prerequisites: macOS $os_version, macOS SDK $sdk_version. Native capture d
 [[ "${1:-}" != --check ]] || exit 0
 
 "$ROOT_DIR/script/fetch_cli.sh"
+"$ROOT_DIR/script/fetch_playwright_cli.sh"
 "$ROOT_DIR/script/build_and_run.sh" --build
 echo 'Build finished. Launch when ready:'
 printf '  open "%s/dist/Sliccy.app"\n' "$ROOT_DIR"

@@ -32,6 +32,7 @@ struct InstanceOverviewView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }.font(.callout)
                 }
+                section("Browser tabs") { BrowserTabsView(store: store, session: session) }
                 if geometry.size.width >= 760 {
                     HStack(alignment: .top, spacing: 20) {
                         deviceColumn.frame(minWidth: 340, maxWidth: .infinity)

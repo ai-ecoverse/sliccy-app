@@ -67,6 +67,16 @@ final class WorkspaceStore {
         open: { [weak self] session in self?.requestedSelection = session; NSApp.activate(ignoringOtherApps: true) })
     @ObservationIgnored var credentialTasks: [UUID: Task<Void, Never>] = [:]
     var credentialSession: UUID?
+    var browserTabs: [UUID: BrowserTabsState] = [:]
+    var draggingTab: TabDragPayload?
+    @ObservationIgnored let favicons = FaviconCache()
+    var playwrightExecutable: String {
+        didSet { defaults?.set(playwrightExecutable, forKey: "sliccy.playwright.path") }
+    }
+    @ObservationIgnored var cdpSupported: Set<UUID> = []
+    @ObservationIgnored var tabBridges: [UUID: CLIProcess] = [:]
+    @ObservationIgnored var tabBridgeTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored var tabBridgeTokens: [UUID: UUID] = [:]
     @ObservationIgnored var joinCredentials: [UUID: String] = [:]
     /// Keychain storage of remote join URLs; nil in previews and tests that do not inject one.
     @ObservationIgnored let joinVault: JoinURLVault?
@@ -78,7 +88,8 @@ final class WorkspaceStore {
     @ObservationIgnored var liveProcesses: [UUID: CLIProcess] = [:]
     @ObservationIgnored var promptProcesses: [UUID: CLIProcess] = [:]
     @ObservationIgnored var liveTokens: [UUID: UUID] = [:]
-    @ObservationIgnored var localBrowserEndpoints: [UUID: String] = [:]
+    /// Observed: the Browser tabs view follows a local browser's endpoint as the CLI reports it.
+    var localBrowserEndpoints: [UUID: String] = [:]
     @ObservationIgnored var liveExecutables: [UUID: String] = [:]
     /// Local launches that reached Chrome but have not linked within `linkStallDelay`.
     var linkWaiting: Set<UUID> = []
@@ -106,6 +117,7 @@ final class WorkspaceStore {
         self.iCloudJoins = defaults?.object(forKey: "sliccy.joins.icloud") as? Bool ?? true
         self.linkSessionID = defaults?.string(forKey: "sliccy.links.session").flatMap(UUID.init(uuidString:))
         self.cliExecutable = defaults?.string(forKey: "sliccy.cli.path") ?? CLIClient.defaultExecutable
+        self.playwrightExecutable = defaults?.string(forKey: "sliccy.playwright.path") ?? TabRunner.defaultExecutable
         let key = preview ? Self.legacyStorageKey : "sliccy.sessions.v1"
         // Import only real connections from the old mixed demo/live workspace.
         // Keep the legacy data intact; preview uses its own store.
@@ -322,6 +334,8 @@ final class WorkspaceStore {
         cancelStream(id)
         connections[id]?.cancel()
         connections[id] = nil
+        stopTabBridge(id)
+        browserTabs[id] = nil
         sessions.removeAll { $0.id == id }
         save()
     }
@@ -331,6 +345,7 @@ final class WorkspaceStore {
         for session in sessions where !session.isLive {
             cancelStream(session.id)
             connections.removeValue(forKey: session.id)?.cancel()
+            browserTabs[session.id] = nil
         }
         sessions = sessions.filter(\.isLive) + DemoData.sessions()
         requestedSelection = sessions.first?.id

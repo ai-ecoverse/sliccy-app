@@ -58,7 +58,8 @@ def prepare(directory):
         raise ValueError("proof helpers in release")
     if 'static let identityProofApproved = false' not in (ROOT / "Sources/Sliccy/Screen/ScreenPeerVerifier.swift").read_text():
         raise ValueError("capture release policy changed")
-    for name in ["Contents/Frameworks/Sparkle.framework/Sparkle", "Contents/Resources/AppIcon.icns", "Contents/Resources/slicc"]:
+    for name in ["Contents/Frameworks/Sparkle.framework/Sparkle", "Contents/Resources/AppIcon.icns", "Contents/Resources/slicc",
+                 "Contents/Resources/playwright-cli"]:
         if not (app / name).is_file():
             raise ValueError(f"missing bundle resource: {name}")
     arch = subprocess.check_output(["/usr/bin/lipo", "-archs", str(app / "Contents/MacOS/Sliccy")], text=True).strip()

@@ -12,6 +12,15 @@
         "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z0-9_]+='(?<currentValue>v\\d[^\\s']*) (?<currentDigest>[a-f0-9]{64})'"
       ],
       "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "The playwright-cli release (ai-ecoverse/slicc-cdp) bundled into Sliccy.app for browser tabs. Same pin format as script/fetch_cli.sh: a release tag and the SHA-256 of one asset, annotated on the line above.",
+      "managerFilePatterns": ["/^script/fetch_playwright_cli\\.sh$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z0-9_]+='(?<currentValue>v\\d[^\\s']*) (?<currentDigest>[a-f0-9]{64})'"
+      ],
+      "versioningTemplate": "semver-coerced"
     }
   ],
   "packageRules": [
@@ -25,6 +34,16 @@
       "matchDatasources": ["github-release-attachments"],
       "matchPackageNames": ["ai-ecoverse/slicc-cli"],
       "groupName": "bundled slicc CLI",
+      "semanticCommitType": "fix",
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": false
+    },
+    {
+      "description": "Both architecture pins of the bundled playwright-cli move together in one PR and merge like the bundled slicc CLI: checksum- and Developer-ID-verified pins, both architectures fetched in CI, a patch release on merge.",
+      "matchDatasources": ["github-release-attachments"],
+      "matchPackageNames": ["ai-ecoverse/slicc-cdp"],
+      "groupName": "bundled playwright-cli",
       "semanticCommitType": "fix",
       "automerge": true,
       "automergeType": "pr",

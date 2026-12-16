@@ -6,9 +6,16 @@ struct SidebarView: View {
     let search: String
     var onRemove: (UUID) -> Void
     var onRename: (Session) -> Void
+    @State private var dropTarget: UUID?
 
     private var visible: [Session] {
         store.sessions.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.device.localizedCaseInsensitiveContains(search) }
+    }
+
+    /// While a tab is dragged, only instances that can receive it are highlighted as targets.
+    private func accepts(_ id: UUID) -> Bool {
+        guard let payload = store.draggingTab else { return true }
+        return store.canTeleport(payload, to: id)
     }
 
     var body: some View {
@@ -29,7 +36,21 @@ struct SidebarView: View {
                                     fallback: session.kind.symbol)
                     }
                     .padding(.vertical, 4)
+                    .background {
+                        if dropTarget == session.id {
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(accepts(session.id) ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.12))
+                                .padding(.horizontal, -6)
+                        }
+                    }
                     .tag(session.id.uuidString)
+                    .dropDestination(for: String.self) { items, _ in
+                        dropTarget = nil
+                        guard let payload = items.lazy.compactMap(TabDragPayload.init).first else { return false }
+                        return store.teleportTab(payload, to: session.id)
+                    } isTargeted: { targeted in
+                        if targeted { dropTarget = session.id } else if dropTarget == session.id { dropTarget = nil }
+                    }
                     .contextMenu {
                         Button("Rename…") { onRename(session) }
                         Button(session.isFavorite ? "Remove Favorite" : "Favorite") {

@@ -20,8 +20,32 @@ enum DemoData {
                 .init(role: .user, text: "Compare the papers and make a reading list for the team."),
                 .init(role: .assistant, text: "I’ve grouped the reading list into background, methods, and open questions. Share another paper or send a follow-up to refine the selection."),
                 .init(role: .notice, text: "Sample activity · No documents were read")
-            ], access: .init(folders: [.init(name: "papers", path: "~/Documents/papers")])),
+            ], access: .init(browser: "Google Chrome", folders: [.init(name: "papers", path: "~/Documents/papers")])),
             Session(name: "Everyday", device: "This Mac", kind: .everyday, profile: "Default browser", connection: .disconnected, entries: [], access: .init())
         ]
+    }
+
+    /// Simulated tabs; nothing is loaded and no browser is contacted.
+    static func tabs(for session: Session) -> [BrowserTab] {
+        let samples: [(String, String)] = switch session.kind {
+        case .browser: [
+            ("Website · Home", "https://www.example.com/"),
+            ("Sign up · Website", "https://www.example.com/signup"),
+            ("WCAG 2.2 Understanding Docs", "https://www.w3.org/WAI/WCAG22/Understanding/"),
+            ("Pull request #42 · example/website", "https://github.com/example/website/pull/42")
+        ]
+        case .remote: [
+            ("arXiv · Search", "https://arxiv.org/"),
+            ("Reading list · Docs", "https://docs.example.com/reading-list"),
+            ("Semantic Scholar", "https://www.semanticscholar.org/")
+        ]
+        case .everyday: [
+            ("Inbox · Mail", "https://mail.example.com/"),
+            ("Calendar", "https://calendar.example.com/")
+        ]
+        }
+        return samples.enumerated().map { index, sample in
+            BrowserTab(id: "demo-\(session.id.uuidString.prefix(4).lowercased())-\(index)", title: sample.0, url: sample.1, isActive: index == 0)
+        }
     }
 }

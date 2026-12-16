@@ -171,6 +171,49 @@ lifecycle event (slicc-cli#782: `reason` `no-ready-seven` or `no-seven-tab`,
 `message`, `candidates`), its message is shown at once and replaces the status line
 in that explanation. Older CLIs, such as 1.67.12, use the timer only; the bundled 1.68.0 lists it.
 
+## Browser tabs
+
+Local sessions (a browser profile on this Mac) use the loopback CDP endpoint that the
+CLI's `attached`/`launched` event already reported for that browser; tabs appear as soon
+as it is known, with no extra process. Remote sessions are gated by
+capabilities.commands.cdp.json == "events". They start nothing by default: "Show Tabs"
+runs `slicc - cdp --json --port 0` with the join URL on stdin, and the `listening`
+event's `url` becomes the endpoint. Only loopback URLs are used. The endpoint has no
+token, so the UI says that other programs on this Mac can use it while it runs.
+"Stop", disconnecting, link closure and quitting end the bridge; seven's browser and
+tabs stay open. Exit 3 asks for Browser in seven's Linked devices; exit 1 suggests an update.
+
+Tab operations run playwright-cli (Settings → Runtime; default: the bundled v2.17.0 from
+`script/fetch_playwright_cli.sh`, then `~/.local/bin/playwright-cli`) with `--cdp <endpoint>` and a per-instance `-s=sliccy-…`
+session, so Sliccy's current tab never changes the user's own playwright-cli sessions:
+
+- list: `tab-list`, parsed from `N: [targetId] url "title" (active)`, refreshed every
+  4 seconds while visible. URLs are display-only; playwright-cli redacts query values.
+  `(active)` marks the tab Sliccy last selected, not necessarily the browser's front tab.
+- front: `tab-select <index> --foreground`, after resolving the target ID against a
+  fresh list.
+- close: `tab-close --tab <targetId>`.
+- move to another instance: `teleport --no-from --tab <targetId>` on the source, then
+  `teleport --from -` on the destination with the document on stdin, then `tab-close`
+  on the source. The document stays in memory and never reaches argv, disk or logs.
+  A failed load leaves the original open; a failed close is reported as such.
+  Builds without teleport (before 2.17.0) are detected and explained.
+- reorder: not available live. CDP can read tab-strip order (Chrome 150+ embedderData)
+  but has no command to change it. Demo instances reorder in memory.
+
+Favicons: seven's bridge lists targets without `faviconUrl`, so the Mac fetches
+`<origin>/favicon.ico`, falling back to the home page's `<link rel=icon>` (no mask icons),
+with an ephemeral session: no cookies, credentials or URL cache, downloads cancelled past
+1 MiB and icons up to 512 KiB, only http(s) origins, once per origin per launch. This
+reveals the tabs' hosts to those hosts from the Mac's network, not the browser's, so
+for remote sessions every request (the origin, declared icon links and each redirect)
+must go to a host that is public by name, literal address and resolved addresses;
+unresolvable names are refused. A DNS rebinding race between check and connect remains.
+
+playwright-cli's stderr is shown as its last non-empty line, since usage errors print
+help first. `BrowserTabsLiveTests` is an opt-in end-to-end test against two disposable
+browsers (see the test for its environment variables).
+
 ## Live Feed
 
 Watch support is gated by capabilities.commands.watch and agent.own containing
@@ -212,6 +255,10 @@ not enable native screen grants; runtime screen pins and capture scopes remain
 disabled pending native validation. The build script bundles it if present;
 otherwise Settings can select an installed binary. App-owned CLI updates must go through app packaging; the app starts every CLI with
 `SLICC_NO_UPDATE_CHECK=1`.
+
+`script/fetch_playwright_cli.sh` does the same for the playwright-cli release from
+ai-ecoverse/slicc-cdp (identifier `ai.sliccy.playwright-cli`), also bumped by Renovate.
+Only the app build bundles it; diagnostic fixtures keep their pinned resources.
 
 ## Pending CLI / seven work
 

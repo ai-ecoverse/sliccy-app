@@ -101,6 +101,8 @@ extension WorkspaceStore {
                 guard !Task.isCancelled, self.liveTokens[id] == token else { return }
                 if profile != nil, !capabilities.supportsLocalBrowser { throw CLIError.incompatible }
                 self.cliVersion = capabilities.version
+                if capabilities.commands["cdp"]?.json == "events" { self.cdpSupported.insert(id) }
+                else { self.cdpSupported.remove(id) }
                 if capabilities.commands["agents"]?.json == "events" { self.inventorySupported.insert(id) }
                 else { self.inventorySupported.remove(id) }
                 if capabilities.supportsApprovals { self.approvalsSupported.insert(id) }
@@ -188,6 +190,8 @@ extension WorkspaceStore {
         case "reconnecting", "link-lost":
             stopInventory(id)
             stopApprovals(id)
+            // Browser access ends with the link: close the remote tab bridge's CDP port too.
+            stopTabBridge(id)
             let details = [event.reason, event.message].compactMap { $0 }.filter { !$0.isEmpty }
             let explanation = details.isEmpty ? "" : " " + redacted(details.joined(separator: ": "), id: id)
             let message = event.kind == "link-lost"
@@ -239,6 +243,7 @@ extension WorkspaceStore {
         offeredFolders[id] = nil
         skippedFolders[id] = nil
         localTabURLs[id] = nil
+        stopTabBridge(id)
         credentialTasks.removeValue(forKey: id)?.cancel()
         if var credentials = credentialAccess[id] {
             credentials.ops = []; credentials.sealing = nil; credentials.complete = false; credentials.busy = false
