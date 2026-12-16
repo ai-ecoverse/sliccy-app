@@ -74,8 +74,9 @@ with newer CLI releases. Updating it is separate from getting this local build r
 - Each instance lists its browser's tabs. Click a tab to bring it to the front, swipe
   it (or hover and press ×) to close it, and drag it onto another instance in the sidebar
   to move it there; the context menu offers the same actions, including Move to.
-  Demo instances simulate tabs, and dragging reorders them. Live instances start an
-  explicit, Sliccy-owned `slicc - cdp` bridge (loopback only) and use playwright-cli;
+  Demo instances simulate tabs, and dragging reorders them. Local sessions use their
+  browser's own loopback CDP endpoint; remote ones start an explicit, Sliccy-owned
+  `slicc - cdp` bridge (loopback only). Both use the bundled playwright-cli;
   moving a live tab uses `playwright-cli teleport` (2.17.0+, bundled), which carries its
   URL, cookies, localStorage and sessionStorage in memory, then closes the original.
   Live tabs keep the browser's order: CDP has no command to move a tab in the tab strip.

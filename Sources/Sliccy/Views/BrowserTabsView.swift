@@ -21,7 +21,7 @@ struct BrowserTabsView: View {
             case .browserOff: placeholder("Browser control is off. Turn it on to see this browser’s tabs.")
             case .unsupported: placeholder("This CLI can’t share seven’s browser. Select a slicc with the cdp command in Settings → Runtime.")
             case .starting:
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Opening seven’s browser…") }
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(session.localBrowserProfile == nil ? "Opening seven’s browser…" : "Waiting for the browser…") }
                     .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
             case .needsBridge:
                 HStack(alignment: .center, spacing: 12) {
@@ -138,7 +138,7 @@ struct BrowserTabsView: View {
                  : "Click to bring a tab to the front, drag to reorder, swipe to close, or drag it onto another instance in the sidebar. Simulated tabs: no pages load, only site icons are fetched.")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            if session.isLive {
+            if session.isLive, session.localBrowserProfile == nil {
                 Button("Stop") { store.stopTabBridge(session.id) }.controlSize(.mini)
                     .help("Close the loopback CDP port. Seven’s browser and its tabs stay open.")
             }

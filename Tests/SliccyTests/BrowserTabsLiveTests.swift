@@ -14,13 +14,15 @@ struct BrowserTabsLiveTests {
     @Test(.enabled(if: enabled)) func selectCloseAndTeleportBetweenTwoBrowsers() async throws {
         let cli = Self.env["SLICCY_TABS_E2E_CLI"]!, a = Self.env["SLICCY_TABS_E2E_A"]!, b = Self.env["SLICCY_TABS_E2E_B"]!
         let site = Self.env["SLICCY_TABS_E2E_SITE"]!
-        let store = WorkspaceStore(defaults: nil)
+        let store = WorkspaceStore(preview: true, defaults: nil)
         store.playwrightExecutable = cli
         let source = store.sessions[0].id, destination = store.sessions[1].id
-        for (id, endpoint) in [(source, a), (destination, b)] {
-            store.update(id) { $0.usesLiveRuntime = true; $0.connection = .connected }
-            store.browserTabs[id] = .init(bridge: .ready(endpoint))
-        }
+        // A is a local session (the CLI reported its browser's endpoint); B is remote, behind a bridge.
+        store.update(source) { $0.usesLiveRuntime = true; $0.connection = .connected; $0.localBrowserProfile = "E2E" }
+        store.localBrowserEndpoints[source] = a
+        store.update(destination) { $0.usesLiveRuntime = true; $0.connection = .connected }
+        store.browserTabs[destination] = .init(bridge: .ready(b))
+        #expect(store.tabAvailability(source) == .ready && store.tabAvailability(destination) == .ready)
         // Open two pages in A with playwright-cli itself, outside the store.
         for page in ["one", "two"] {
             _ = try await TabRunner.text(cli, .init(arguments: ["-s=sliccy-e2e-setup", "--cdp", a, "tab-new", "\(site)/\(page)"]))

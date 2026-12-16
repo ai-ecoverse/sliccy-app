@@ -55,7 +55,7 @@ struct BrowserTabsTests {
     }
 
     @Test func demoTabsActivateCloseAndReorder() throws {
-        let store = WorkspaceStore(defaults: nil)
+        let store = WorkspaceStore(preview: true, defaults: nil)
         let id = store.sessions[0].id
         #expect(store.tabAvailability(id) == .ready)
         store.loadTabs(id)
@@ -74,7 +74,7 @@ struct BrowserTabsTests {
     }
 
     @Test func demoTabsTeleportBetweenInstances() throws {
-        let store = WorkspaceStore(defaults: nil)
+        let store = WorkspaceStore(preview: true, defaults: nil)
         let source = store.sessions[0].id, destination = store.sessions[1].id
         store.loadTabs(source); store.loadTabs(destination)
         let tab = try #require(store.browserTabs[source]?.tabs.last)
@@ -91,7 +91,7 @@ struct BrowserTabsTests {
     }
 
     @Test func tabsNeedAConnectedInstanceWithBrowserControl() {
-        let store = WorkspaceStore(defaults: nil)
+        let store = WorkspaceStore(preview: true, defaults: nil)
         let disconnected = store.sessions[2].id
         #expect(store.tabAvailability(disconnected) == .disconnected)
         let id = store.sessions[0].id
@@ -104,7 +104,7 @@ struct BrowserTabsTests {
     }
 
     @Test func demoAndLiveInstancesNeverExchangeTabs() {
-        let store = WorkspaceStore(defaults: nil)
+        let store = WorkspaceStore(preview: true, defaults: nil)
         let demo = store.sessions[0].id, live = store.sessions[1].id
         store.loadTabs(demo)
         store.update(live) { $0.usesLiveRuntime = true }
@@ -118,7 +118,7 @@ struct BrowserTabsTests {
     }
 
     @Test func liveReorderIsRefusedBecauseCDPCantMoveTabs() {
-        let store = WorkspaceStore(defaults: nil)
+        let store = WorkspaceStore(preview: true, defaults: nil)
         let id = store.sessions[1].id
         store.update(id) { $0.usesLiveRuntime = true }
         let tabs = [BrowserTab(id: "A", title: "A", url: "https://a.test/"), BrowserTab(id: "B", title: "B", url: "https://b.test/")]
@@ -129,7 +129,7 @@ struct BrowserTabsTests {
     }
 
     @Test func bridgeOnlyAcceptsLoopbackEndpoints() {
-        let store = WorkspaceStore(defaults: nil)
+        let store = WorkspaceStore(preview: true, defaults: nil)
         let id = store.sessions[1].id
         store.update(id) { $0.usesLiveRuntime = true }
         store.browserTabs[id] = .init(bridge: .starting)
@@ -139,6 +139,21 @@ struct BrowserTabsTests {
         #expect(store.browserTabs[id]?.endpoint == "http://127.0.0.1:9333")
         store.stopTabBridge(id)
         #expect(store.browserTabs[id] == nil)
+    }
+
+    @Test func localSessionsUseTheirBrowsersEndpointWithoutABridge() {
+        let store = WorkspaceStore(preview: true, defaults: nil)
+        let id = store.sessions[0].id
+        store.update(id) { $0.usesLiveRuntime = true; $0.localBrowserProfile = "Review"; $0.connection = .connected }
+        store.cdpSupported.insert(id)
+        #expect(store.tabAvailability(id) == .starting, "connected, but the CLI hasn't reported the browser yet")
+        store.startTabBridge(id)
+        #expect(store.tabBridges[id] == nil, "local sessions never start a bridge")
+        store.localBrowserEndpoints[id] = "http://127.0.0.1:9222"
+        #expect(store.tabAvailability(id) == .ready)
+        #expect(store.tabEndpoint(id) == "http://127.0.0.1:9222")
+        store.clearLiveConnection(id)
+        #expect(store.tabAvailability(id) == .disconnected && store.tabEndpoint(id) == nil)
     }
 
     @Test func bridgeEventsDecodeTheListeningURL() throws {

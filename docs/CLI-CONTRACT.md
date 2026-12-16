@@ -173,8 +173,10 @@ in that explanation. Older CLIs, such as 1.67.12, use the timer only; the bundle
 
 ## Browser tabs
 
-The instance overview's Browser tabs section is gated by
-capabilities.commands.cdp.json == "events". It starts nothing by default: "Show Tabs"
+Local sessions (a browser profile on this Mac) use the loopback CDP endpoint that the
+CLI's `attached`/`launched` event already reported for that browser; tabs appear as soon
+as it is known, with no extra process. Remote sessions are gated by
+capabilities.commands.cdp.json == "events". They start nothing by default: "Show Tabs"
 runs `slicc - cdp --json --port 0` with the join URL on stdin, and the `listening`
 event's `url` becomes the endpoint. Only loopback URLs are used. The endpoint has no
 token, so the UI says that other programs on this Mac can use it while it runs.

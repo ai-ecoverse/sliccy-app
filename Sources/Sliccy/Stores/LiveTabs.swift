@@ -6,9 +6,16 @@ import Foundation
 extension WorkspaceStore {
     enum TabAvailability: Equatable { case ready, disconnected, browserOff, needsBridge, starting, unsupported }
 
+    /// Local sessions already have their browser's loopback CDP endpoint from the CLI;
+    /// remote ones get one only while a `slicc - cdp` bridge runs.
+    func tabEndpoint(_ id: UUID) -> String? {
+        session(id)?.localBrowserProfile != nil ? localBrowserEndpoints[id] : browserTabs[id]?.endpoint
+    }
+
     func tabAvailability(_ id: UUID) -> TabAvailability {
         guard let session = session(id), session.connection == .connected else { return .disconnected }
         guard session.isLive else { return session.access.browser == nil ? .browserOff : .ready }
+        if session.localBrowserProfile != nil { return localBrowserEndpoints[id] == nil ? .starting : .ready }
         switch browserTabs[id]?.bridge ?? .off {
         case .ready: return .ready
         case .starting: return .starting
@@ -34,14 +41,15 @@ extension WorkspaceStore {
     }
 
     func refreshTabs(_ id: UUID) {
-        guard session(id)?.isLive == true, let endpoint = browserTabs[id]?.endpoint, browserTabs[id]?.refreshing != true else { return }
+        guard session(id)?.isLive == true, let endpoint = tabEndpoint(id), browserTabs[id]?.refreshing != true else { return }
+        if browserTabs[id] == nil { browserTabs[id] = .init() }
         browserTabs[id]?.refreshing = true
         let executable = playwrightExecutable
         Task { [weak self] in
             let result: Result<[BrowserTab], Error>
             do { result = .success(TabList.parse(try await TabRunner.text(executable, .list(id, endpoint: endpoint)))) }
             catch { result = .failure(error) }
-            guard let self, self.browserTabs[id]?.endpoint == endpoint else { return }
+            guard let self, self.tabEndpoint(id) == endpoint else { return }
             self.browserTabs[id]?.refreshing = false
             switch result {
             case .success(let tabs):
@@ -58,7 +66,7 @@ extension WorkspaceStore {
 
     func activateTab(_ tab: String, in id: UUID) {
         guard tabAvailability(id) == .ready, var state = browserTabs[id], !state.busy.contains(tab) else { return }
-        guard session(id)?.isLive == true, let endpoint = state.endpoint else {
+        guard session(id)?.isLive == true, let endpoint = tabEndpoint(id) else {
             for index in state.tabs.indices { state.tabs[index].isActive = state.tabs[index].id == tab }
             browserTabs[id] = state
             return
@@ -73,7 +81,7 @@ extension WorkspaceStore {
 
     func closeTab(_ tab: String, in id: UUID) {
         guard tabAvailability(id) == .ready, var state = browserTabs[id], !state.busy.contains(tab) else { return }
-        guard session(id)?.isLive == true, let endpoint = state.endpoint else {
+        guard session(id)?.isLive == true, let endpoint = tabEndpoint(id) else {
             guard let index = state.tabs.firstIndex(where: { $0.id == tab }) else { return }
             let wasActive = state.tabs.remove(at: index).isActive
             if wasActive, !state.tabs.isEmpty { state.tabs[min(index, state.tabs.count - 1)].isActive = true }
@@ -107,7 +115,7 @@ extension WorkspaceStore {
             return false
         }
         let source = payload.session
-        guard session(source)?.isLive == true, let from = browserTabs[source]?.endpoint, let to = browserTabs[destination]?.endpoint else {
+        guard session(source)?.isLive == true, let from = tabEndpoint(source), let to = tabEndpoint(destination) else {
             closeTab(tab.id, in: source)
             loadTabs(destination)
             var moved = tab
@@ -141,13 +149,13 @@ extension WorkspaceStore {
     private func runLive(_ id: UUID, tab: String, also other: UUID? = nil, _ work: @escaping @MainActor (String) async throws -> Void,
                          done: (@MainActor (Error?) -> Void)? = nil) {
         let executable = playwrightExecutable
-        let endpoint = browserTabs[id]?.endpoint
+        let endpoint = tabEndpoint(id)
         browserTabs[id]?.busy.insert(tab)
         browserTabs[id]?.message = nil
         Task { [weak self] in
             var failure: Error?
             do { try await work(executable) } catch { failure = error }
-            guard let self, self.browserTabs[id]?.endpoint == endpoint else { return }
+            guard let self, self.tabEndpoint(id) == endpoint else { return }
             self.browserTabs[id]?.busy.remove(tab)
             if let failure { self.browserTabs[id]?.message = self.redacted(failure.localizedDescription, id: id) }
             done?(failure)
@@ -159,7 +167,7 @@ extension WorkspaceStore {
     // MARK: Live bridge
 
     func startTabBridge(_ id: UUID) {
-        guard session(id)?.isLive == true, session(id)?.connection == .connected, cdpSupported.contains(id),
+        guard session(id)?.isLive == true, session(id)?.localBrowserProfile == nil, session(id)?.connection == .connected, cdpSupported.contains(id),
               tabBridges[id] == nil, let join = joinCredentials[id], let executable = liveExecutables[id] else { return }
         let token = UUID()
         tabBridgeTokens[id] = token
