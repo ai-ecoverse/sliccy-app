@@ -156,6 +156,21 @@ struct BrowserTabsTests {
         #expect(store.tabAvailability(id) == .disconnected && store.tabEndpoint(id) == nil)
     }
 
+    @Test func linkLossStopsTheRemoteBridge() {
+        let store = WorkspaceStore(preview: true, defaults: nil)
+        let id = store.sessions[1].id
+        store.update(id) { $0.usesLiveRuntime = true; $0.connection = .connected }
+        for kind in ["link-lost", "reconnecting"] {
+            let child = CLIProcess()
+            store.tabBridges[id] = child
+            store.tabBridgeTokens[id] = UUID()
+            store.browserTabs[id] = .init(bridge: .ready("http://127.0.0.1:9333"), loaded: true)
+            store.applyLifecycle(CLIEvent(schema: 1, event: kind), to: id)
+            #expect(store.tabBridges[id] == nil && store.tabBridgeTokens[id] == nil, "\(kind)")
+            #expect(store.browserTabs[id] == nil && store.tabEndpoint(id) == nil, "\(kind)")
+        }
+    }
+
     @Test func bridgeEventsDecodeTheListeningURL() throws {
         var decoder = NDJSONDecoder()
         let events = try decoder.append(Data(#"{"schema":1,"event":"listening","url":"http://127.0.0.1:50123"}"# .utf8 + [10]))

@@ -190,6 +190,8 @@ extension WorkspaceStore {
         case "reconnecting", "link-lost":
             stopInventory(id)
             stopApprovals(id)
+            // Browser access ends with the link: close the remote tab bridge's CDP port too.
+            stopTabBridge(id)
             let details = [event.reason, event.message].compactMap { $0 }.filter { !$0.isEmpty }
             let explanation = details.isEmpty ? "" : " " + redacted(details.joined(separator: ": "), id: id)
             let message = event.kind == "link-lost"
