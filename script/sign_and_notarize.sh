@@ -36,9 +36,12 @@ fi
 [[ -x "$input_app/Contents/MacOS/Sliccy" ]] || { echo 'App executable is missing.' >&2; exit 2; }
 [[ -x "$input_app/Contents/Resources/slicc" ]] || { echo 'Bundled CLI is missing.' >&2; exit 2; }
 /usr/bin/codesign --verify --strict "$input_app/Contents/Resources/slicc"
-build_number="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")"
+# release_metadata.py replaces CFBundleVersion with the release build in production
+# bundles, so tell them apart from proof fixtures by the key it adds only to them.
+production_bundle=0
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :SliccyHandlesWebLinks' "$plist" 2>/dev/null)" == true ]] && production_bundle=1
 playwright_requirement='=anchor apple generic and identifier "ai.sliccy.playwright-cli" and certificate leaf[subject.OU] = "S8LB56P782"'
-if [[ "$build_number" == 1 ]]; then
+if [[ "$production_bundle" == 1 ]]; then
   [[ -x "$input_app/Contents/Resources/playwright-cli" ]] || { echo 'Bundled playwright-cli is missing.' >&2; exit 2; }
   /usr/bin/codesign --verify --strict -R "$playwright_requirement" "$input_app/Contents/Resources/playwright-cli"
 elif [[ -e "$input_app/Contents/Resources/playwright-cli" ]]; then
@@ -102,7 +105,7 @@ fi
   --entitlements "$app_entitlements" "$signed_app"
 # Preserve the upstream CLI signature and exact artifact bytes; never re-sign it.
 /usr/bin/cmp "$input_app/Contents/Resources/slicc" "$signed_app/Contents/Resources/slicc"
-if [[ "$build_number" == 1 ]]; then
+if [[ "$production_bundle" == 1 ]]; then
   /usr/bin/cmp "$input_app/Contents/Resources/playwright-cli" "$signed_app/Contents/Resources/playwright-cli"
   /usr/bin/codesign --verify --strict -R "$playwright_requirement" "$signed_app/Contents/Resources/playwright-cli"
 fi
