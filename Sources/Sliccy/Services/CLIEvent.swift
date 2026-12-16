@@ -44,6 +44,7 @@ struct CLIEvent: Decodable, Equatable, Sendable {
     var reportedAt: InventoryTime?
     var receivedAt: InventoryTime?
     var approvals: ApprovalList?
+    var url: String?
     var kind: String { event ?? t ?? "unknown" }
 }
 

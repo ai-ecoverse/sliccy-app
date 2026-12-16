@@ -98,6 +98,10 @@ struct CLIInvocation: Sendable {
     static func abort(join: String) -> Self {
         .init(arguments: ["-", "abort"], input: Data((join + "\n").utf8))
     }
+    /// Serves seven's browser as a loopback CDP endpoint; `listening` reports its URL.
+    static func cdp(join: String) -> Self {
+        .init(arguments: ["-", "cdp", "--json", "--port", "0"], input: Data((join + "\n").utf8))
+    }
     static func agents(join: String) -> Self {
         .init(arguments: ["-", "agents", "--json", "--watch"], input: Data((join + "\n").utf8))
     }

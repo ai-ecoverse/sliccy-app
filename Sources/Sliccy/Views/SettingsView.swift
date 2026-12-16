@@ -71,6 +71,9 @@ struct SettingsView: View {
                             .disabled(store.checkingCLI)
                         if let version = store.cliVersion { Label("slicc \(version)", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
                     }
+                    TextField("playwright-cli executable", text: Binding(get: { store.playwrightExecutable }, set: { store.playwrightExecutable = $0 }))
+                    Text("Live browser tabs use playwright-cli. Teleporting a tab needs a build with the teleport command.")
+                        .font(.caption).foregroundStyle(.secondary)
                     LabeledContent("Platform", value: "Native SwiftUI · macOS 26")
                     Text("Launch SLICC in its Chrome profile on this Mac, or connect to a remote instance with a join URL. Local sessions offer Chrome and network access; remote connections offer no Mac resources by default.")
                         .font(.callout).foregroundStyle(.secondary)
@@ -84,7 +87,7 @@ struct SettingsView: View {
                 }
             }.formStyle(.grouped).tabItem { Label("Runtime", systemImage: "terminal") }
         }
-        .padding(12).frame(width: 510, height: 560)
+        .padding(12).frame(width: 510, height: 620)
         .alert("CLI compatibility", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
             Button("OK") { store.errorMessage = nil }
         } message: { Text(store.errorMessage ?? "") }

@@ -171,6 +171,38 @@ lifecycle event (slicc-cli#782: `reason` `no-ready-seven` or `no-seven-tab`,
 `message`, `candidates`), its message is shown at once and replaces the status line
 in that explanation. Older CLIs, such as 1.67.12, use the timer only; the bundled 1.68.0 lists it.
 
+## Browser tabs
+
+The instance overview's Browser tabs section is gated by
+capabilities.commands.cdp.json == "events". It starts nothing by default: "Show Tabs"
+runs `slicc - cdp --json --port 0` with the join URL on stdin, and the `listening`
+event's `url` becomes the endpoint. Only loopback URLs are used. The endpoint has no
+token, so the UI says that other programs on this Mac can use it while it runs.
+"Stop", disconnecting, link closure and quitting end the bridge; seven's browser and
+tabs stay open. Exit 3 asks for Browser in seven's Linked devices; exit 1 suggests an update.
+
+Tab operations run playwright-cli (Settings → Runtime; default: the app bundle, then
+`~/.local/bin/playwright-cli`) with `--cdp <endpoint>` and a per-instance `-s=sliccy-…`
+session, so Sliccy's current tab never changes the user's own playwright-cli sessions:
+
+- list: `tab-list`, parsed from `N: [targetId] url "title" (active)`, refreshed every
+  4 seconds while visible. URLs are display-only; playwright-cli redacts query values.
+  `(active)` marks the tab Sliccy last selected, not necessarily the browser's front tab.
+- front: `tab-select <index> --foreground`, after resolving the target ID against a
+  fresh list.
+- close: `tab-close --tab <targetId>`.
+- move to another instance: `teleport --no-from --tab <targetId>` on the source, then
+  `teleport --from -` on the destination with the document on stdin, then `tab-close`
+  on the source. The document stays in memory and never reaches argv, disk or logs.
+  A failed load leaves the original open; a failed close is reported as such.
+  Builds without teleport (released 1.54) are detected and explained.
+- reorder: not available live. CDP can read tab-strip order (Chrome 150+ embedderData)
+  but has no command to change it. Demo instances reorder in memory.
+
+playwright-cli's stderr is shown as its last non-empty line, since usage errors print
+help first. `BrowserTabsLiveTests` is an opt-in end-to-end test against two disposable
+browsers (see the test for its environment variables).
+
 ## Live Feed
 
 Watch support is gated by capabilities.commands.watch and agent.own containing

@@ -71,6 +71,15 @@ with newer CLI releases. Updating it is separate from getting this local build r
   (for example a sudo command), which macOS may show on the lock screen depending on
   notification preview settings. Guest message text is not shown. A stopped or reconnecting stream
   is labelled and can't be answered. Older CLIs or sevens show an update message.
+- Each instance lists its browser's tabs. Click a tab to bring it to the front, swipe
+  it (or hover and press ×) to close it, and drag it onto another instance in the sidebar
+  to move it there; the context menu offers the same actions, including Move to.
+  Demo instances simulate tabs, and dragging reorders them. Live instances start an
+  explicit, Sliccy-owned `slicc - cdp` bridge (loopback only) and use playwright-cli;
+  moving a live tab uses `playwright-cli teleport` (slicc-cdp#1243), which carries its
+  URL, cookies, localStorage and sessionStorage in memory, then closes the original.
+  Live tabs keep the browser's order: CDP has no command to move a tab in the tab strip.
+  Demo and live instances never exchange tabs.
 - Complete vault inventories are not reported; lease metadata is not vault contents.
 - Screen selection remains demo-only. No screen is captured or OS capture permission requested.
   Credential controls send metadata-only requests to the app-owned CLI; the app never reads tokens.
