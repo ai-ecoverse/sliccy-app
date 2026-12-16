@@ -206,7 +206,9 @@ Favicons: seven's bridge lists targets without `faviconUrl`, so the Mac fetches
 with an ephemeral session: no cookies, credentials or URL cache, downloads cancelled past
 1 MiB and icons up to 512 KiB, only http(s) origins, once per origin per launch. This
 reveals the tabs' hosts to those hosts from the Mac's network, not the browser's, so
-remote sessions skip loopback, private, link-local and single-label hosts.
+for remote sessions every request (the origin, declared icon links and each redirect)
+must go to a host that is public by name, literal address and resolved addresses;
+unresolvable names are refused. A DNS rebinding race between check and connect remains.
 
 playwright-cli's stderr is shown as its last non-empty line, since usage errors print
 help first. `BrowserTabsLiveTests` is an opt-in end-to-end test against two disposable
