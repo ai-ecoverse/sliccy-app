@@ -43,6 +43,8 @@ enum TabRunner {
                 run.read(output.fileHandleForReading, into: run.out)
                 run.read(errors.fileHandleForReading, into: run.err)
                 do { try process.run() } catch { run.fail(error); return }
+                // Cancellation that came before the child existed couldn't stop it; do it now.
+                if run.isCancelled { process.terminate() }
                 try? output.fileHandleForWriting.close()
                 try? errors.fileHandleForWriting.close()
                 try? input.fileHandleForReading.close()
@@ -54,7 +56,7 @@ enum TabRunner {
                 DispatchQueue.global().async { try? writer.write(contentsOf: data); try? writer.close() }
             }
         } onCancel: {
-            if process.isRunning { process.terminate() }
+            run.cancel()
         }
     }
 
@@ -68,6 +70,12 @@ enum TabRunner {
         private var done = false
         private var expired = false
         var continuation: CheckedContinuation<Result, Error>?
+        private var cancelled = false
+        var isCancelled: Bool { lock.withLock { cancelled } }
+        func cancel() {
+            lock.withLock { cancelled = true }
+            if process.isRunning { process.terminate() }
+        }
         lazy var timer = DispatchWorkItem { [weak self] in
             guard let self, self.process.isRunning else { return }
             self.lock.withLock { self.expired = true }

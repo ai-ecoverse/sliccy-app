@@ -215,6 +215,20 @@ struct BrowserTabsTests {
         #expect(Date().timeIntervalSince(started) < 10)
     }
 
+    /// A task cancelled before the child starts still stops it, instead of leaving it to the deadline.
+    @Test func cancelledBeforeStartStopsTheChild() async throws {
+        let marker = FileManager.default.temporaryDirectory.appending(path: "sliccy-cancel-\(UUID().uuidString)")
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await TabRunner.run("/bin/sh", .init(arguments: ["-c", "sleep 2; touch '\(marker.path)'"]), deadline: .seconds(20))
+        }
+        let started = Date()
+        _ = try? await task.value
+        #expect(Date().timeIntervalSince(started) < 1.9)
+        try await Task.sleep(for: .seconds(2.5))
+        #expect(!FileManager.default.fileExists(atPath: marker.path), "the child was terminated")
+    }
+
     @Test func runnerTimesOutAndReportsStderr() async throws {
         await #expect(throws: TabCommandError.timeout) {
             _ = try await TabRunner.run("/bin/sleep", .init(arguments: ["5"]), deadline: .milliseconds(200))
