@@ -16,7 +16,9 @@ enum TabRunner {
     /// Blocking pipe I/O runs on GCD threads, never on Swift's cooperative pool: with
     /// several commands in flight, a starved stdin writer would leave `teleport --from -`
     /// waiting for input forever.
-    static func run(_ executable: String, _ command: TabCommand, deadline: Duration = .seconds(20)) async throws -> Result {
+    /// `observe` hands tests the per-command state, to check that it is released.
+    static func run(_ executable: String, _ command: TabCommand, deadline: Duration = .seconds(20),
+                    observe: (@Sendable (AnyObject) -> Void)? = nil) async throws -> Result {
         guard FileManager.default.isExecutableFile(atPath: executable) else { throw TabCommandError.missing }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
@@ -27,6 +29,7 @@ enum TabRunner {
         process.standardError = errors
         process.standardInput = input
         let run = Run(process)
+        observe?(run)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Result, Error>) in
                 run.continuation = continuation
@@ -105,7 +108,7 @@ enum TabRunner {
                 return (self.channels, self.continuation, self.expired)
             }
             guard let continuation else { return }
-            for channel in channels { channel.close(flags: .stop) }
+            release(channels)
             if expired { continuation.resume(throwing: TabCommandError.timeout); return }
             guard let stdout = out.data, let stderr = err.data else { continuation.resume(throwing: TabCommandError.oversized); return }
             continuation.resume(returning: Result(status: process.terminationStatus, stdout: stdout, stderr: String(decoding: stderr, as: UTF8.self)))
@@ -118,9 +121,16 @@ enum TabRunner {
                 defer { self.continuation = nil }
                 return self.continuation
             }
-            let channels = lock.withLock { defer { self.channels = [] }; return self.channels }
-            for channel in channels { channel.close(flags: .stop) }
+            release(lock.withLock { defer { self.channels = [] }; return self.channels })
             continuation?.resume(throwing: error)
+        }
+
+        /// The termination handler captures this object; clearing it breaks the cycle, so the
+        /// process and its output (a teleport document holds cookies) are freed once delivered.
+        private func release(_ channels: [DispatchIO]) {
+            for channel in channels { channel.close(flags: .stop) }
+            process.terminationHandler = nil
+            timer.cancel()
         }
     }
 

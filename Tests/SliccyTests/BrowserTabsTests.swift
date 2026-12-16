@@ -232,16 +232,42 @@ struct BrowserTabsTests {
 
     /// A task cancelled before the child starts still stops it, instead of leaving it to the deadline.
     @Test func cancelledBeforeStartStopsTheChild() async throws {
-        let marker = FileManager.default.temporaryDirectory.appending(path: "sliccy-cancel-\(UUID().uuidString)")
         let task = Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            return try await TabRunner.run("/bin/sh", .init(arguments: ["-c", "sleep 2; touch '\(marker.path)'"]), deadline: .seconds(20))
+            return try await TabRunner.run("/bin/sleep", .init(arguments: ["10"]), deadline: .seconds(20))
         }
         let started = Date()
         _ = try? await task.value
-        #expect(Date().timeIntervalSince(started) < 1.9)
-        try await Task.sleep(for: .seconds(2.5))
-        #expect(!FileManager.default.fileExists(atPath: marker.path), "the child was terminated")
+        #expect(Date().timeIntervalSince(started) < 6, "terminated, not left to run for 10 s")
+    }
+
+    /// The same for a shell whose own child would otherwise carry on and write a file.
+    @Test func cancelledBeforeStartNeverRunsTheScript() async throws {
+        let marker = FileManager.default.temporaryDirectory.appending(path: "sliccy-cancel-\(UUID().uuidString)")
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await TabRunner.run("/bin/sh", .init(arguments: ["-c", "sleep 2 && touch '\(marker.path)'"]), deadline: .seconds(20))
+        }
+        _ = try? await task.value
+        try await Task.sleep(for: .seconds(3))
+        #expect(!FileManager.default.fileExists(atPath: marker.path), "the shell was terminated before its touch")
+    }
+
+    /// Finished commands release their process and output; tab polling must not accumulate them.
+    @Test func finishedCommandsAreReleased() async throws {
+        final class Weak: @unchecked Sendable { weak var value: AnyObject? }
+        var refs: [Weak] = []
+        for _ in 0..<10 {
+            let ref = Weak()
+            refs.append(ref)
+            _ = try await TabRunner.run("/bin/echo", .init(arguments: ["hi"]), observe: { ref.value = $0 })
+        }
+        let failed = Weak()
+        refs.append(failed)
+        _ = try await TabRunner.run("/bin/sh", .init(arguments: ["-c", "exit 7"]), observe: { failed.value = $0 })
+        // The grace timer holds each command for at most a second after it exits.
+        for _ in 0..<40 where refs.contains(where: { $0.value != nil }) { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(refs.allSatisfy { $0.value == nil })
     }
 
     @Test func runnerTimesOutAndReportsStderr() async throws {
