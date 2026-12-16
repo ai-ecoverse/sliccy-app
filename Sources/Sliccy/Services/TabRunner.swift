@@ -36,17 +36,23 @@ enum TabRunner {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let group = DispatchGroup()
-                let box = Box()
+                let out = Collector(), err = Collector()
                 let writer = input.fileHandleForWriting, data = command.input
-                DispatchQueue.global().async(group: group) { try? writer.write(contentsOf: data); try? writer.close() }
-                DispatchQueue.global().async(group: group) { box.out = drain(output.fileHandleForReading) }
-                DispatchQueue.global().async(group: group) { box.err = drain(errors.fileHandleForReading) }
-                group.notify(queue: .global()) {
+                // A teleport document can outgrow the pipe buffer. If the child exits before
+                // reading it all, the write must fail instead of raising SIGPIPE in Sliccy.
+                _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+                DispatchQueue.global().async { try? writer.write(contentsOf: data); try? writer.close() }
+                DispatchQueue.global().async(group: group) { drain(output.fileHandleForReading, into: out) }
+                DispatchQueue.global().async(group: group) { drain(errors.fileHandleForReading, into: err) }
+                DispatchQueue.global().async {
                     process.waitUntilExit()
                     timer.cancel()
+                    // A descendant that inherited the pipes can hold them open, so don't wait
+                    // for EOF for long once the command itself has exited.
+                    _ = group.wait(timeout: .now() + 1)
                     if timedOut.value { continuation.resume(throwing: TabCommandError.timeout); return }
-                    guard let out = box.out, let err = box.err else { continuation.resume(throwing: TabCommandError.oversized); return }
-                    continuation.resume(returning: Result(status: process.terminationStatus, stdout: out, stderr: String(decoding: err, as: UTF8.self)))
+                    guard let stdout = out.data, let stderr = err.data else { continuation.resume(throwing: TabCommandError.oversized); return }
+                    continuation.resume(returning: Result(status: process.terminationStatus, stdout: stdout, stderr: String(decoding: stderr, as: UTF8.self)))
                 }
             }
         } onCancel: {
@@ -54,7 +60,17 @@ enum TabRunner {
         }
     }
 
-    private final class Box: @unchecked Sendable { var out: Data?; var err: Data? }
+    /// Bytes read so far; nil once past the limit.
+    private final class Collector: @unchecked Sendable {
+        private let lock = NSLock(); private var bytes = Data(); private var overflow = false
+        func append(_ chunk: Data) {
+            lock.withLock {
+                guard !overflow else { return }
+                if bytes.count + chunk.count > TabRunner.limit { overflow = true; bytes = Data() } else { bytes.append(chunk) }
+            }
+        }
+        var data: Data? { lock.withLock { overflow ? nil : bytes } }
+    }
     private final class Flag: @unchecked Sendable {
         private let lock = NSLock(); private var raised = false
         func set() { lock.withLock { raised = true } }
@@ -69,14 +85,12 @@ enum TabRunner {
     }
 
     /// Reads to EOF. Past the limit it keeps reading (and discarding) so the child can't block on a full pipe.
-    private static func drain(_ handle: FileHandle) -> Data? {
+    private static func drain(_ handle: FileHandle, into collector: Collector) {
         defer { try? handle.close() }
-        var data = Data()
-        var overflow = false
         while true {
             let chunk = handle.availableData
-            if chunk.isEmpty { return overflow || data.count > limit ? nil : data }
-            if data.count <= limit { data.append(chunk) } else { overflow = true }
+            if chunk.isEmpty { return }
+            collector.append(chunk)
         }
     }
 }

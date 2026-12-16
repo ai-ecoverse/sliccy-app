@@ -203,9 +203,10 @@ session, so Sliccy's current tab never changes the user's own playwright-cli ses
 
 Favicons: seven's bridge lists targets without `faviconUrl`, so the Mac fetches
 `<origin>/favicon.ico`, falling back to the home page's `<link rel=icon>` (no mask icons),
-with an ephemeral session: no cookies, credentials or URL cache, 512 KiB per icon, only
-http(s) origins, once per origin per launch. This reveals the tabs' hosts to those hosts
-from the Mac's network, not the browser's.
+with an ephemeral session: no cookies, credentials or URL cache, downloads cancelled past
+1 MiB and icons up to 512 KiB, only http(s) origins, once per origin per launch. This
+reveals the tabs' hosts to those hosts from the Mac's network, not the browser's, so
+remote sessions skip loopback, private, link-local and single-label hosts.
 
 playwright-cli's stderr is shown as its last non-empty line, since usage errors print
 help first. `BrowserTabsLiveTests` is an opt-in end-to-end test against two disposable

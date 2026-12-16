@@ -49,8 +49,10 @@ extension WorkspaceStore {
             let result: Result<[BrowserTab], Error>
             do { result = .success(TabList.parse(try await TabRunner.text(executable, .list(id, endpoint: endpoint)))) }
             catch { result = .failure(error) }
-            guard let self, self.tabEndpoint(id) == endpoint else { return }
+            guard let self else { return }
+            // Clear the flag first: if the endpoint changed meanwhile, a stuck flag would stop all later refreshes.
             self.browserTabs[id]?.refreshing = false
+            guard self.tabEndpoint(id) == endpoint else { self.refreshTabs(id); return }
             switch result {
             case .success(let tabs):
                 self.browserTabs[id]?.tabs = tabs
@@ -155,9 +157,10 @@ extension WorkspaceStore {
         Task { [weak self] in
             var failure: Error?
             do { try await work(executable) } catch { failure = error }
-            guard let self, self.tabEndpoint(id) == endpoint else { return }
+            guard let self else { return }
             self.browserTabs[id]?.busy.remove(tab)
-            if let failure { self.browserTabs[id]?.message = self.redacted(failure.localizedDescription, id: id) }
+            // A result for an endpoint that has since changed says nothing about the current browser.
+            if let failure, self.tabEndpoint(id) == endpoint { self.browserTabs[id]?.message = self.redacted(failure.localizedDescription, id: id) }
             done?(failure)
             self.refreshTabs(id)
             if let other { self.refreshTabs(other) }

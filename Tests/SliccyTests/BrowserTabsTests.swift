@@ -183,6 +183,22 @@ struct BrowserTabsTests {
         #expect(results.count == 48 && results.allSatisfy { $0 })
     }
 
+    /// The child exits without reading a large stdin: the write fails quietly instead of
+    /// SIGPIPE killing the test process (and Sliccy).
+    @Test func largeInputToAnExitedChildDoesNotRaiseSIGPIPE() async throws {
+        let input = Data(repeating: 65, count: 4 * 1024 * 1024)
+        let result = try await TabRunner.run("/usr/bin/true", .init(arguments: [], input: input))
+        #expect(result.status == 0)
+    }
+
+    /// A background descendant that keeps stdout open doesn't hold the result past the command's exit.
+    @Test func descendantsHoldingThePipesDoNotBlockTheResult() async throws {
+        let started = Date()
+        let result = try await TabRunner.run("/bin/sh", .init(arguments: ["-c", "echo done; sleep 30 & exit 0"]), deadline: .seconds(20))
+        #expect(result.status == 0 && result.stdout == Data("done\n".utf8))
+        #expect(Date().timeIntervalSince(started) < 5)
+    }
+
     @Test func runnerTimesOutAndReportsStderr() async throws {
         await #expect(throws: TabCommandError.timeout) {
             _ = try await TabRunner.run("/bin/sleep", .init(arguments: ["5"]), deadline: .milliseconds(200))

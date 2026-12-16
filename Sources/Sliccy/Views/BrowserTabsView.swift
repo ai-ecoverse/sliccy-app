@@ -83,7 +83,7 @@ struct BrowserTabsView: View {
     private func row(_ tab: BrowserTab) -> some View {
         let busy = state?.busy.contains(tab.id) == true
         return HStack(spacing: 10) {
-            TabIcon(favicons: store.favicons, tab: tab).frame(width: 22, height: 22)
+            TabIcon(favicons: store.favicons, tab: tab, allowPrivate: !session.isLive || session.localBrowserProfile != nil).frame(width: 22, height: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(tab.displayTitle).font(.callout).fontWeight(tab.isActive ? .semibold : .regular).lineLimit(1)
                 Text(tab.url).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -155,11 +155,12 @@ struct BrowserTabsView: View {
 private struct TabIcon: View {
     let favicons: FaviconCache
     let tab: BrowserTab
+    let allowPrivate: Bool
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Group {
-            if let image = favicons.image(for: tab.url) {
+            if let image = favicons.image(for: tab.url, allowPrivate: allowPrivate) {
                 Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                     .frame(width: 16, height: 16)
                     .clipShape(RoundedRectangle(cornerRadius: 3))

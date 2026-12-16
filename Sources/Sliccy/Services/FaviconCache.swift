@@ -24,7 +24,45 @@ final class FaviconCache {
         configuration.timeoutIntervalForResource = 12
         configuration.httpMaximumConnectionsPerHost = 2
         let session = URLSession(configuration: configuration)
-        self.fetch = { try await session.data(for: URLRequest(url: $0)) }
+        self.fetch = { url in
+            let (bytes, response) = try await session.bytes(for: URLRequest(url: url))
+            return (try await Self.collect(bytes, limit: Self.downloadLimit) { bytes.task.cancel() }, response)
+        }
+    }
+
+    /// No response is read past this, whatever it claims to be.
+    nonisolated static let downloadLimit = limit * 2
+    struct TooLarge: Error {}
+
+    /// Reads a body up to `limit` bytes, and cancels the download as soon as it goes past.
+    nonisolated static func collect<Bytes: AsyncSequence>(_ bytes: Bytes, limit: Int, cancel: @Sendable () -> Void) async throws -> Data where Bytes.Element == UInt8 {
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < limit else { cancel(); throw TooLarge() }
+            data.append(byte)
+        }
+        return data
+    }
+
+    /// Loopback, private, link-local and single-label hosts. A remote browser's tabs must
+    /// not make the Mac send requests to its own or its network's local services.
+    nonisolated static func isPrivate(host: String) -> Bool {
+        let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+        if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") || host.hasSuffix(".internal")
+            || host.hasSuffix(".lan") || host.hasSuffix(".home.arpa") || !host.contains(where: { $0 == "." || $0 == ":" }) { return true }
+        let octets = host.split(separator: ".").compactMap { UInt8($0) }
+        if octets.count == 4, host.split(separator: ".").count == 4 {
+            switch (octets[0], octets[1]) {
+            case (0, _), (10, _), (127, _), (169, 254), (192, 168), (100, 64...127): return true
+            case (172, 16...31): return true
+            default: return false
+            }
+        }
+        if host.contains(":") {
+            return host == "::1" || host == "::" || host.hasPrefix("fc") || host.hasPrefix("fd") || host.hasPrefix("fe8")
+                || host.hasPrefix("fe9") || host.hasPrefix("fea") || host.hasPrefix("feb") || host.hasPrefix("::ffff:")
+        }
+        return false
     }
 
     /// `https://host[:port]` for http(s) pages; nil for everything else.
@@ -38,8 +76,9 @@ final class FaviconCache {
         return components.url
     }
 
-    func image(for page: String) -> NSImage? {
-        guard let origin = Self.origin(of: page) else { return nil }
+    /// `allowPrivate` is for browsers on this Mac (and demo tabs); remote tabs skip local hosts.
+    func image(for page: String, allowPrivate: Bool = true) -> NSImage? {
+        guard let origin = Self.origin(of: page), allowPrivate || !Self.isPrivate(host: origin.host() ?? "") else { return nil }
         let key = origin.absoluteString
         if let image = images[key] { return image }
         load(origin, key: key)
@@ -58,7 +97,7 @@ final class FaviconCache {
     /// `/favicon.ico` first, then the icons the home page declares.
     nonisolated static func resolve(_ origin: URL, fetch: Fetch) async -> NSImage? {
         if let image = await icon(origin.appending(path: "favicon.ico"), fetch: fetch) { return image }
-        guard let (data, response) = try? await fetch(origin), ok(response), data.count <= limit * 2,
+        guard let (data, response) = try? await fetch(origin), ok(response), data.count <= downloadLimit,
               let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return nil }
         for candidate in iconLinks(in: html, base: response.url ?? origin).prefix(3) {
             if let image = await icon(candidate, fetch: fetch) { return image }
