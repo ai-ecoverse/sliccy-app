@@ -26,37 +26,93 @@ enum TabRunner {
         process.standardOutput = output
         process.standardError = errors
         process.standardInput = input
-        try process.run()
-        try? output.fileHandleForWriting.close()
-        try? errors.fileHandleForWriting.close()
-        try? input.fileHandleForReading.close()
-        let timedOut = Flag()
-        let timer = DispatchWorkItem { if process.isRunning { timedOut.set(); process.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + deadline.seconds, execute: timer)
+        let run = Run(process)
         return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let group = DispatchGroup()
-                let out = Collector(), err = Collector()
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Result, Error>) in
+                run.continuation = continuation
+                // Nothing here parks a thread on the child: its exit arrives as a callback and
+                // DispatchIO reads the pipes, so many commands can't exhaust GCD's threads.
+                process.terminationHandler = { _ in
+                    run.timer.cancel()
+                    // A descendant that inherited the pipes can hold them open, so don't wait
+                    // for EOF for long once the command itself has exited.
+                    run.group.notify(queue: .global()) { run.finish() }
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 1) { run.finish() }
+                }
+                // Start reading before the child exists, so an instant exit can't finish first.
+                run.read(output.fileHandleForReading, into: run.out)
+                run.read(errors.fileHandleForReading, into: run.err)
+                do { try process.run() } catch { run.fail(error); return }
+                try? output.fileHandleForWriting.close()
+                try? errors.fileHandleForWriting.close()
+                try? input.fileHandleForReading.close()
+                DispatchQueue.global().asyncAfter(deadline: .now() + deadline.seconds, execute: run.timer)
                 let writer = input.fileHandleForWriting, data = command.input
                 // A teleport document can outgrow the pipe buffer. If the child exits before
                 // reading it all, the write must fail instead of raising SIGPIPE in Sliccy.
                 _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
                 DispatchQueue.global().async { try? writer.write(contentsOf: data); try? writer.close() }
-                DispatchQueue.global().async(group: group) { drain(output.fileHandleForReading, into: out) }
-                DispatchQueue.global().async(group: group) { drain(errors.fileHandleForReading, into: err) }
-                DispatchQueue.global().async {
-                    process.waitUntilExit()
-                    timer.cancel()
-                    // A descendant that inherited the pipes can hold them open, so don't wait
-                    // for EOF for long once the command itself has exited.
-                    _ = group.wait(timeout: .now() + 1)
-                    if timedOut.value { continuation.resume(throwing: TabCommandError.timeout); return }
-                    guard let stdout = out.data, let stderr = err.data else { continuation.resume(throwing: TabCommandError.oversized); return }
-                    continuation.resume(returning: Result(status: process.terminationStatus, stdout: stdout, stderr: String(decoding: stderr, as: UTF8.self)))
-                }
             }
         } onCancel: {
             if process.isRunning { process.terminate() }
+        }
+    }
+
+    /// One command's state, shared by its callbacks. The result is delivered exactly once.
+    private final class Run: @unchecked Sendable {
+        let process: Process
+        let group = DispatchGroup()
+        let out = Collector(), err = Collector()
+        private let lock = NSLock()
+        private var channels: [DispatchIO] = []
+        private var done = false
+        private var expired = false
+        var continuation: CheckedContinuation<Result, Error>?
+        lazy var timer = DispatchWorkItem { [weak self] in
+            guard let self, self.process.isRunning else { return }
+            self.lock.withLock { self.expired = true }
+            self.process.terminate()
+        }
+
+        init(_ process: Process) { self.process = process; _ = timer }
+
+        /// Reads to EOF without holding a thread. Past the limit the collector discards
+        /// chunks, so the child can't block on a full pipe.
+        func read(_ handle: FileHandle, into collector: Collector) {
+            group.enter()
+            let channel = DispatchIO(type: .stream, fileDescriptor: handle.fileDescriptor, queue: .global()) { _ in try? handle.close() }
+            channel.setLimit(lowWater: 1)
+            channel.read(offset: 0, length: Int.max, queue: .global()) { [group] finished, data, _ in
+                if let data, !data.isEmpty { collector.append(Data(data)) }
+                if finished { group.leave() }
+            }
+            lock.withLock { channels.append(channel) }
+        }
+
+        func finish() {
+            let (channels, continuation, expired): ([DispatchIO], CheckedContinuation<Result, Error>?, Bool) = lock.withLock {
+                guard !done else { return ([], nil, false) }
+                done = true
+                defer { self.channels = []; self.continuation = nil }
+                return (self.channels, self.continuation, self.expired)
+            }
+            guard let continuation else { return }
+            for channel in channels { channel.close(flags: .stop) }
+            if expired { continuation.resume(throwing: TabCommandError.timeout); return }
+            guard let stdout = out.data, let stderr = err.data else { continuation.resume(throwing: TabCommandError.oversized); return }
+            continuation.resume(returning: Result(status: process.terminationStatus, stdout: stdout, stderr: String(decoding: stderr, as: UTF8.self)))
+        }
+
+        func fail(_ error: Error) {
+            let continuation: CheckedContinuation<Result, Error>? = lock.withLock {
+                guard !done else { return nil }
+                done = true
+                defer { self.continuation = nil }
+                return self.continuation
+            }
+            let channels = lock.withLock { defer { self.channels = [] }; return self.channels }
+            for channel in channels { channel.close(flags: .stop) }
+            continuation?.resume(throwing: error)
         }
     }
 
@@ -71,11 +127,6 @@ enum TabRunner {
         }
         var data: Data? { lock.withLock { overflow ? nil : bytes } }
     }
-    private final class Flag: @unchecked Sendable {
-        private let lock = NSLock(); private var raised = false
-        func set() { lock.withLock { raised = true } }
-        var value: Bool { lock.withLock { raised } }
-    }
 
     /// Runs and returns stdout as text, or throws playwright-cli's first stderr line.
     static func text(_ executable: String, _ command: TabCommand, deadline: Duration = .seconds(20)) async throws -> String {
@@ -84,15 +135,6 @@ enum TabRunner {
         return String(decoding: result.stdout, as: UTF8.self)
     }
 
-    /// Reads to EOF. Past the limit it keeps reading (and discarding) so the child can't block on a full pipe.
-    private static func drain(_ handle: FileHandle, into collector: Collector) {
-        defer { try? handle.close() }
-        while true {
-            let chunk = handle.availableData
-            if chunk.isEmpty { return }
-            collector.append(chunk)
-        }
-    }
 }
 
 private extension Duration {

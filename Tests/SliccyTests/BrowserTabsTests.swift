@@ -199,6 +199,22 @@ struct BrowserTabsTests {
         #expect(Date().timeIntervalSince(started) < 5)
     }
 
+    /// Many commands whose descendants keep the pipes open must not exhaust threads:
+    /// each finishes about a second after its command exits.
+    @Test func lingeringDescendantsDoNotPinThreads() async throws {
+        let started = Date()
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<80 {
+                group.addTask {
+                    let result = try await TabRunner.run("/bin/sh", .init(arguments: ["-c", "echo ok; sleep 20 &"]), deadline: .seconds(15))
+                    #expect(result.stdout == Data("ok\n".utf8), "\(result.status) \(result.stdout.count) \(result.stderr)")
+                }
+            }
+            try await group.waitForAll()
+        }
+        #expect(Date().timeIntervalSince(started) < 10)
+    }
+
     @Test func runnerTimesOutAndReportsStderr() async throws {
         await #expect(throws: TabCommandError.timeout) {
             _ = try await TabRunner.run("/bin/sleep", .init(arguments: ["5"]), deadline: .milliseconds(200))

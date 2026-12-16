@@ -88,7 +88,8 @@ final class WorkspaceStore {
     @ObservationIgnored var liveProcesses: [UUID: CLIProcess] = [:]
     @ObservationIgnored var promptProcesses: [UUID: CLIProcess] = [:]
     @ObservationIgnored var liveTokens: [UUID: UUID] = [:]
-    @ObservationIgnored var localBrowserEndpoints: [UUID: String] = [:]
+    /// Observed: the Browser tabs view follows a local browser's endpoint as the CLI reports it.
+    var localBrowserEndpoints: [UUID: String] = [:]
     @ObservationIgnored var liveExecutables: [UUID: String] = [:]
     /// Local launches that reached Chrome but have not linked within `linkStallDelay`.
     var linkWaiting: Set<UUID> = []

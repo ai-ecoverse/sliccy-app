@@ -44,7 +44,7 @@ struct BrowserTabsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .task(id: "\(session.id)-\(availability)") {
+        .task(id: "\(session.id)-\(availability)-\(store.tabEndpoint(session.id) ?? "")") {
             guard availability == .ready else { return }
             store.loadTabs(session.id)
             guard session.isLive else { return }
