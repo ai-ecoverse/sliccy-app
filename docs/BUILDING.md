@@ -56,6 +56,12 @@ provisioning profile for `ai.sliccy.mac` with iCloud key-value storage.
 The script then embeds the profile and adds only the application and team identifiers
 and `com.apple.developer.ubiquity-kvstore-identifier` =
 `S8LB56P782.ai.sliccy.trays`, the container Sliccstart and the iOS follower use.
+When the profile also lists Sliccy Browser's CloudKit container
+`iCloud.ai.sliccy.browser` and grants CloudKit, the production container environment
+and push notifications, the script adds those entitlements too, so the app shares
+tabs with Sliccy Browser ([TAB-SYNC.md](TAB-SYNC.md)). A profile without the
+container keeps the key-value entitlements alone. A profile that lists the container
+but lacks CloudKit, production or push fails the release.
 Proof builds and helpers never get these entitlements. The bundled CLI retains its upstream signature and
 bytes. The workflow notarizes and staples the app, verifies its signature and
 Gatekeeper assessment, and uploads only the app ZIP, SHA-256 checksum and public

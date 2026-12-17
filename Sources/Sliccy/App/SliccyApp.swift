@@ -10,7 +10,8 @@ struct SliccyApp: App {
     private static func makeStore() -> WorkspaceStore {
         let preview = ProcessInfo.processInfo.arguments.contains("--preview")
         guard !preview else { return WorkspaceStore(preview: true, defaults: nil) }
-        return WorkspaceStore(defaults: .standard, joinVault: KeychainJoinURLVault(), joinSync: ICloudJoinSync.app())
+        return WorkspaceStore(defaults: .standard, joinVault: KeychainJoinURLVault(), joinSync: ICloudJoinSync.app(),
+                              sharedTabs: SharedTabsSync.app())
     }
 
     var body: some Scene {
@@ -23,6 +24,7 @@ struct SliccyApp: App {
                     _ = store.approvalNotifier
                     updater.willRelaunch = { store.prepareUpdateRelaunch() }
                     store.resumeAfterUpdate()
+                    store.startSharedTabs()
                     // Only a launch by Sliccstart carries the argument; the store acts on it once.
                     if SliccstartHandoff.requested() { store.handOffFromSliccstart() }
                 }
@@ -85,6 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Logger(subsystem: "ai.sliccy.mac", category: "Audit").error("Audit maintenance could not start")
             }
         }
+        // CloudKit pushes wake tab sharing when another device changes its tabs.
+        if SharedTabsSync.entitled { NSApp.registerForRemoteNotifications() }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         Task { @MainActor in

@@ -69,6 +69,27 @@ struct SidebarView: View {
                 }
                 if visible.isEmpty { Text(store.sessions.isEmpty ? "Your sessions will appear here" : "No matching sessions").font(.caption).foregroundStyle(.secondary) }
             }
+            if let sync = store.sharedTabs {
+                Section("Sliccy Browser") {
+                    ForEach(sync.devices) { device in
+                        Label {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(device.name.isEmpty ? "Unnamed device" : device.name).lineLimit(1)
+                                Text("\(device.tabCount == 1 ? "1 tab" : "\(device.tabCount) tabs") · \(device.modifiedAt.formatted(.relative(presentation: .named)))")
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        } icon: {
+                            Image(systemName: device.kind?.symbol ?? "ipad.and.iphone")
+                        }
+                        .padding(.vertical, 4)
+                        .tag(SharedDeviceView.tag(device.id))
+                    }
+                    if sync.devices.isEmpty {
+                        Text(store.shareTabs ? "Tabs open in Sliccy Browser on your iPhone and iPad appear here" : "Tab sharing is off in Settings")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
             Section("This Mac") {
                 ForEach(Destination.allCases) { destination in
                     Label(destination.title, systemImage: destination.symbol).tag(destination.rawValue)

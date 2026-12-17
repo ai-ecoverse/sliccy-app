@@ -40,6 +40,31 @@ class ICloudEntitlementTests(unittest.TestCase):
         exact = profile(granted={'com.apple.developer.ubiquity-kvstore-identifier': 'S8LB56P782.ai.sliccy.trays'})
         self.assertEqual(entitlements(exact), expected)
 
+    def test_a_profile_with_sliccy_browsers_container_adds_production_cloudkit_and_push(self):
+        cloud = {
+            'com.apple.developer.icloud-container-identifiers': ['iCloud.ai.sliccy.browser'],
+            'com.apple.developer.icloud-services': '*',
+            'com.apple.developer.icloud-container-environment': ['Development', 'Production'],
+            'com.apple.developer.aps-environment': 'production',
+        }
+        result = entitlements(profile(granted=cloud))
+        self.assertEqual(result['com.apple.developer.icloud-container-identifiers'], ['iCloud.ai.sliccy.browser'])
+        self.assertEqual(result['com.apple.developer.icloud-services'], ['CloudKit'])
+        self.assertEqual(result['com.apple.developer.icloud-container-environment'], 'Production')
+        self.assertEqual(result['com.apple.developer.aps-environment'], 'production')
+        self.assertEqual(result['com.apple.developer.ubiquity-kvstore-identifier'], 'S8LB56P782.ai.sliccy.trays')
+        # Today's profile lists no container, so the app keeps key-value storage only.
+        self.assertNotIn('com.apple.developer.icloud-services',
+                         entitlements(profile(granted={'com.apple.developer.icloud-container-identifiers': [],
+                                                       'com.apple.developer.icloud-services': '*'})))
+        self.assertNotIn('com.apple.developer.icloud-services',
+                         entitlements(profile(granted={**cloud, 'com.apple.developer.icloud-container-identifiers': ['iCloud.other']})))
+        for missing in ({'com.apple.developer.icloud-services': ['CloudDocuments']},
+                        {'com.apple.developer.icloud-container-environment': 'Development'},
+                        {'com.apple.developer.aps-environment': 'development'}):
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                entitlements(profile(granted={**cloud, **missing}))
+
     def test_other_apps_teams_debug_development_or_expired_profiles_are_refused(self):
         refused = [
             profile(granted={'com.apple.application-identifier': 'S8LB56P782.com.slicc.sliccstart'}),

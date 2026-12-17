@@ -1,0 +1,219 @@
+import CloudKit
+import Foundation
+import Testing
+@testable import Sliccy
+
+@MainActor
+struct SharedTabsTests {
+    static let mac = "6f1e0c7a-8d55-4c1b-9a51-1f9e1d2c3b4a"
+    static let pad = "0b9b6f1e-2c3d-4e5f-8a9b-0c1d2e3f4a5b"
+
+    private func payload(_ tabs: [SharedTab], name: String = "Lars’s iPad") -> SharedDevicePayload {
+        .init(name: name, groups: [.init(id: "space-1", name: "Work", tabs: tabs)])
+    }
+
+    @Test func deviceRecordsRoundTripWithEncryptedPayloads() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let tabs = [SharedTab(id: "T1", url: "https://example.com/a?token=secret", title: "A", active: true)]
+        let record = try SharedTabsCodec.deviceRecord(device: Self.pad, platform: "ios", modifiedAt: now, payload: payload(tabs))
+        #expect(record.recordID.recordName == "device:\(Self.pad)")
+        #expect(record.recordID.zoneID.zoneName == "SliccyTabs")
+        #expect(record.recordType == "SliccyDevice")
+        #expect(record["schemaVersion"] as? Int == 1)
+        // Names, titles and addresses never travel in plain fields.
+        #expect(record["payload"] == nil)
+        #expect(record.encryptedValues["payload"] is Data)
+        let json = try #require(record.encryptedValues["payload"] as? Data)
+        #expect(String(decoding: json, as: UTF8.self) == #"{"groups":[{"id":"space-1","name":"Work","tabs":[{"active":true,"id":"T1","title":"A","url":"https://example.com/a?token=secret"}]}],"name":"Lars’s iPad"}"#)
+        #expect(SharedTabsCodec.decode(record) == .device(.init(id: Self.pad, platform: "ios", modifiedAt: now, name: "Lars’s iPad", groups: payload(tabs).groups)))
+    }
+
+    @Test func recordsThisBuildCantReadAreSkipped() throws {
+        let good = try SharedTabsCodec.deviceRecord(device: Self.pad, platform: "ios", modifiedAt: .now, payload: payload([]))
+        let newer = good.copy() as! CKRecord
+        newer["schemaVersion"] = 2 as NSNumber
+        #expect(SharedTabsCodec.decode(newer) == nil)
+        let renamed = CKRecord(recordType: "SliccyDevice", recordID: .init(recordName: "device:NOT-A-UUID", zoneID: SharedTabsCodec.zoneID))
+        renamed["schemaVersion"] = 1 as NSNumber
+        renamed["platform"] = "ios" as NSString
+        renamed["modifiedAt"] = Date() as NSDate
+        renamed.encryptedValues["payload"] = good.encryptedValues["payload"]
+        #expect(SharedTabsCodec.decode(renamed) == nil)
+        let elsewhere = CKRecord(recordType: "SliccyDevice", recordID: .init(recordName: good.recordID.recordName, zoneID: .init(zoneName: "CrestPrivate")))
+        for key in good.allKeys() { elsewhere[key] = good[key] }
+        elsewhere.encryptedValues["payload"] = good.encryptedValues["payload"]
+        #expect(SharedTabsCodec.decode(elsewhere) == nil)
+        let crest = CKRecord(recordType: "CrestTab", recordID: SharedTabsCodec.recordID("tab:\(Self.pad)"))
+        #expect(SharedTabsCodec.decode(crest) == nil)
+    }
+
+    @Test func payloadsKeepOnlyOpenableAddressesWithinLimits() {
+        let long = String(repeating: "é", count: 400)
+        let tabs = [
+            SharedTab(id: "ok", url: "https://example.com/", title: long, active: nil),
+            SharedTab(id: "file", url: "file:///etc/passwd", title: "", active: nil),
+            SharedTab(id: "js", url: "javascript:alert(1)", title: "", active: nil),
+            SharedTab(id: "creds", url: "https://user:pw@example.com/", title: "", active: nil),
+            SharedTab(id: "ok", url: "https://duplicate.example/", title: "", active: nil),
+            SharedTab(id: "ctl", url: "https://example.com/\n", title: "", active: nil),
+        ]
+        let bounded = payload(tabs).bounded()
+        #expect(bounded.groups[0].tabs.map(\.id) == ["ok"])
+        #expect(bounded.groups[0].tabs[0].title.utf8.count <= SharedTabs.maxTitleBytes)
+        let many = SharedDevicePayload(name: "Mac", groups: (0..<100).map { group in
+            .init(id: "g\(group)", name: "G", tabs: (0..<20).map { SharedTab(id: "t\($0)", url: "https://e.test/\($0)", title: "", active: nil) })
+        }).bounded()
+        #expect(many.groups.count <= SharedTabs.maxGroups)
+        #expect(many.groups.reduce(0) { $0 + $1.tabs.count } == SharedTabs.maxTabs)
+    }
+
+    @Test func requestsRoundTripAndRefuseOtherSchemes() throws {
+        let request = SharedTabRequest(id: "5d1c9a1e-0000-4000-8000-000000000001", targetDevice: Self.mac, sourceDevice: Self.pad,
+                                       createdAt: Date(timeIntervalSince1970: 1_800_000_000),
+                                       payload: .init(url: "https://example.com/x", title: "X", group: nil, from: "iPad"))
+        let record = try SharedTabsCodec.requestRecord(request)
+        #expect(record.recordType == "SliccyTabRequest")
+        #expect(record["targetDevice"] as? String == Self.mac)
+        #expect(SharedTabsCodec.decode(record) == .request(request))
+        var file = request
+        file.payload.url = "file:///Users/lars/secret.txt"
+        #expect(SharedTabsCodec.decode(try SharedTabsCodec.requestRecord(file)) == nil)
+    }
+
+    @Test func listedTabsResolveToTheBrowsersFullAddressesOrAreLeftOut() {
+        let listed = [
+            BrowserTab(id: "A", title: "Slack", url: "https://app.slack.com/client/E1?skip=…", isActive: true),
+            BrowserTab(id: "B", title: "Docs", url: "https://docs.example/page"),
+            BrowserTab(id: "C", title: "Origin only", url: "https://redacted.example/deep/path"),
+            BrowserTab(id: "D", title: "Gone", url: "https://gone.example/"),
+            BrowserTab(id: "E", title: "Blank", url: "about:blank"),
+        ]
+        let targets = [
+            BrowserTabClient.Target(id: "A", type: "page", url: "https://app.slack.com/client/E1?skip=today"),
+            BrowserTabClient.Target(id: "B", type: "page", url: "https://docs.example/page"),
+            // A bridge that reports only the origin doesn't give the listed page's address.
+            BrowserTabClient.Target(id: "C", type: "page", url: "https://redacted.example/"),
+            BrowserTabClient.Target(id: "E", type: "page", url: "about:blank"),
+            BrowserTabClient.Target(id: "F", type: "page", url: "https://not-listed.example/"),
+        ]
+        let shared = SharedTabResolver.resolve(listed, targets: targets)
+        #expect(shared.map(\.id) == ["A", "B"])
+        #expect(shared[0].url == "https://app.slack.com/client/E1?skip=today")
+        #expect(shared[0].active == true && shared[1].active == nil)
+        #expect(!SharedTabResolver.agrees(listed: "https://a.example/x", full: "https://b.example/x"))
+        #expect(!SharedTabResolver.agrees(listed: "https://a.example/x", full: "https://a.example/x?q=1"))
+    }
+
+    @Test func devicesSeeEachOthersTabsButNotTheirOwn() async {
+        let zone = InMemorySharedTabsZone()
+        let mac = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.mac, deviceName: "Mac")
+        let pad = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.pad, deviceName: "iPad")
+        await mac.start()
+        await pad.start()
+        await mac.publish([.init(id: "instance", name: "seven", tabs: [.init(id: "T", url: "https://example.com/", title: "E", active: nil)])])
+        #expect(mac.devices.isEmpty)
+        #expect(pad.devices.map(\.name) == ["Mac"])
+        #expect(pad.devices.first?.kind == .mac)
+        #expect(pad.devices.first?.groups.first?.tabs.first?.url == "https://example.com/")
+        await mac.publish(nil)
+        #expect(pad.devices.isEmpty)
+    }
+
+    @Test func unchangedTabsAreWrittenOnlyOnceADay() async {
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let zone = InMemorySharedTabsZone()
+        let transport = InMemorySharedTabs(zone: zone)
+        let mac = SharedTabsSync(transport: transport, deviceId: Self.mac, deviceName: "Mac", clock: { now })
+        let groups = [SharedTabGroup(id: "i", name: "seven", tabs: [])]
+        await mac.publish(groups)
+        let first = zone.records["device:\(Self.mac)"]?["modifiedAt"] as? Date
+        now += 60
+        await mac.publish(groups)
+        #expect(zone.records["device:\(Self.mac)"]?["modifiedAt"] as? Date == first)
+        now += SharedTabsSync.heartbeat
+        await mac.publish(groups)
+        #expect(zone.records["device:\(Self.mac)"]?["modifiedAt"] as? Date == now)
+    }
+
+    @Test func staleAndFutureDatedDevicesAreHidden() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let mac = SharedTabsSync(transport: InMemorySharedTabs(), deviceId: Self.mac, deviceName: "Mac", clock: { now })
+        func device(_ id: String, _ offset: TimeInterval) -> SharedDevice {
+            .init(id: id, platform: "ios", modifiedAt: now + offset, name: id, groups: [])
+        }
+        mac.apply(.received(devices: [
+            device("00000000-0000-4000-8000-000000000001", -60),
+            device("00000000-0000-4000-8000-000000000002", -SharedTabs.deviceTTL - 1),
+            device("00000000-0000-4000-8000-000000000003", SharedTabs.clockSkew + 60),
+            device("00000000-0000-4000-8000-000000000004", -3600),
+        ], requests: []))
+        #expect(mac.devices.map(\.id) == ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000004"])
+        mac.apply(.reset)
+        #expect(mac.devices.isEmpty)
+    }
+
+    @Test func aSentTabOpensOnceOnItsDeviceAndThenGoes() async throws {
+        let zone = InMemorySharedTabsZone()
+        let mac = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.mac, deviceName: "Mac")
+        let pad = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.pad, deviceName: "iPad")
+        var opened: [SharedTabRequest] = []
+        mac.onRequest = { request in opened.append(request); Task { await mac.finish(request) } }
+        await mac.start()
+        await pad.start()
+        #expect(await pad.send(url: "https://example.com/read", title: "Read", to: Self.mac, group: "instance"))
+        #expect(await !pad.send(url: "file:///etc/hosts", title: "", to: Self.mac))
+        #expect(await !pad.send(url: "https://example.com/", title: "", to: Self.pad))
+        #expect(opened.map(\.payload.url) == ["https://example.com/read"])
+        #expect(opened.first?.payload.group == "instance")
+        #expect(opened.first?.payload.from == "iPad")
+        for _ in 0..<10 where !zone.records.isEmpty { await Task.yield() }
+        #expect(zone.records.keys.allSatisfy { !$0.hasPrefix("request:") })
+        // Delivered again by a fetch, it isn't opened twice.
+        await mac.refresh()
+        #expect(opened.count == 1)
+    }
+
+    @Test func requestsNobodyTookExpireUnopened() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let zone = InMemorySharedTabsZone()
+        let transport = InMemorySharedTabs(zone: zone)
+        let mac = SharedTabsSync(transport: transport, deviceId: Self.mac, deviceName: "Mac", clock: { now })
+        var opened = 0
+        mac.onRequest = { _ in opened += 1 }
+        let old = SharedTabRequest(id: "5d1c9a1e-0000-4000-8000-000000000002", targetDevice: Self.mac, sourceDevice: Self.pad,
+                                   createdAt: now - SharedTabs.requestTTL - 1, payload: .init(url: "https://example.com/", title: "", group: nil, from: "iPad"))
+        transport.save(try SharedTabsCodec.requestRecord(old))
+        await mac.start()
+        for _ in 0..<10 where !zone.records.isEmpty { await Task.yield() }
+        #expect(opened == 0)
+        #expect(zone.records.isEmpty)
+    }
+
+    @Test func storeSharesNothingWithSharingOffOrInPreview() async {
+        let zone = InMemorySharedTabsZone()
+        let defaults = UserDefaults(suiteName: "SharedTabsTests-\(UUID())")!
+        let sync = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.mac, deviceName: "Mac")
+        let store = WorkspaceStore(defaults: defaults, sharedTabs: sync)
+        #expect(store.shareTabs)
+        await sync.start()
+        await store.publishSharedTabs()
+        #expect(zone.records["device:\(Self.mac)"] != nil)
+        store.shareTabs = false
+        #expect(defaults.bool(forKey: WorkspaceStore.shareTabsKey) == false)
+        await store.publishSharedTabs()
+        #expect(zone.records.isEmpty)
+        #expect(WorkspaceStore(preview: true, defaults: nil, sharedTabs: sync).sharedTabs == nil)
+    }
+
+    @Test func onlyWebLinksFromOtherDevicesOpen() {
+        let store = WorkspaceStore(defaults: nil)
+        store.openSharedTab("file:///etc/passwd")
+        #expect(store.errorMessage?.contains("HTTP") == true)
+    }
+
+    @Test func deviceSelectionTagsRoundTrip() {
+        #expect(SharedDeviceView.device(SharedDeviceView.tag(Self.pad)) == Self.pad)
+        #expect(SharedDeviceView.device("device:nope") == nil)
+        #expect(SharedDeviceView.device(Destination.browsers.rawValue) == nil)
+    }
+}

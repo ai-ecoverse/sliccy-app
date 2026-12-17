@@ -51,6 +51,18 @@ enum BrowserTabClient {
         let (_, activated) = try await session.data(from: root.appending(path: "json/activate/\(target.id)"))
         guard (activated as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.invalid }
     }
+    /// Every target the endpoint lists, with the full addresses the browser reports.
+    static func targets(endpoint: String) async throws -> [Target] {
+        let root = try endpointURL(endpoint)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 4
+        configuration.timeoutIntervalForResource = 6
+        let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(from: root.appending(path: "json/list"))
+        guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 2 * 1024 * 1024 else { throw Failure.invalid }
+        return try JSONDecoder().decode([Target].self, from: data)
+    }
     static func openRequest(_ url: URL, endpoint: String) throws -> URLRequest {
         guard IncomingWebLinks.accepts(url) else { throw Failure.invalid }
         let root = try endpointURL(endpoint)

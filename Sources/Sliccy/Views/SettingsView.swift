@@ -53,6 +53,17 @@ struct SettingsView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                if !store.isDemo {
+                    Section("Tabs") {
+                        Toggle("Share tabs with Sliccy Browser", isOn: Binding(get: { store.shareTabs }, set: { store.shareTabs = $0 }))
+                            .disabled(store.sharedTabs == nil)
+                        Text(store.sharedTabs == nil
+                             ? "Sharing tabs with Sliccy Browser on iPhone and iPad needs a signed release with iCloud enabled."
+                             : "The tabs Sliccy lists for your live instances, and no others, are shared through iCloud with Sliccy Browser on your iPhone and iPad, whose tabs appear in the sidebar. Turning this off removes this Mac’s tabs from iCloud.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let status = store.sharedTabs?.status { Text(status).font(.caption) }
+                    }
+                }
                 Section("Instance management") {
                     Text("Inspect agents, models, credentials, and access from the instance overview. Live inventory appears when the connected runtime reports it.")
                         .foregroundStyle(.secondary)

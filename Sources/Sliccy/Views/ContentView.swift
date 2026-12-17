@@ -25,6 +25,8 @@ struct ContentView: View {
                 if let session = selectedSession {
                     SessionDetailView(store: store, session: session, onRename: { renaming = session })
                         .id(session.id)
+                } else if let device = SharedDeviceView.device(selection) {
+                    SharedDeviceView(store: store, deviceID: device)
                 } else if selection == Destination.browsers.rawValue {
                     BrowsersView(store: store, search: search)
                 } else if selection == Destination.folders.rawValue {
@@ -79,7 +81,7 @@ struct ContentView: View {
             }
         } message: { Text("Its local activity will be removed and its connection will close. Any remote agent run continues in SLICC.") }
         .onAppear {
-            let knownDestination = Destination(rawValue: selection) != nil
+            let knownDestination = Destination(rawValue: selection) != nil || SharedDeviceView.device(selection) != nil
             if !knownDestination && selectedSession == nil {
                 selection = store.sessions.first?.id.uuidString ?? ""
             }
