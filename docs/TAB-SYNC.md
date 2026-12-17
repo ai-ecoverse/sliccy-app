@@ -81,10 +81,14 @@ generates its UUID once and keeps it in its defaults (`sliccy.tabs.deviceId`).
 ```
 
 `active` appears only when true. Limits: 64 groups, 500 tabs in all, 8 KiB per
-address, 512 bytes per title, 256 bytes per name, 128 bytes per id. Readers enforce
-the limits and drop tabs whose address isn't `http` or `https`.
+address, 512 bytes per title, 256 bytes per name, 128 bytes per id, and 512 KiB for
+the whole payload's JSON. A writer keeps the first tabs that fit and leaves the rest
+out. Readers accept payloads up to 1 MiB, enforce the other limits, and drop tabs
+whose address isn't `http` or `https`.
 
-Only the device itself writes its record, so a write replaces the server's copy.
+Only the device itself writes its record, so a write replaces the server's copy. If
+sharing is turned off before sync has started, the deletion waits and is sent when
+it starts.
 An unchanged record is written again once a day. Readers hide devices that haven't
 written for 30 days, and records dated more than five minutes in the future.
 
@@ -100,7 +104,9 @@ Record name `request:<id>`, a new lowercase UUID for each request.
 | `createdAt` | Date | |
 | `payload` | encrypted Bytes | `{"url": "https://…", "title": "…", "group": "<group id or null>", "from": "<sender's name>"}` |
 
-The target device opens the address once, and deletes the record only after the tab
+A sender keeps a request only until iCloud saved it; from then on it belongs to the
+target, and rebuilding the zone after an account change or the zone's deletion
+never sends it again. The target device opens the address once, and deletes the record only after the tab
 opened. It opens in the named group's instance or Space when that is available, and
 otherwise in an attached browser where web links go. On the Mac, a tab sent while no
 SLICC browser is ready never starts one: the request stays in iCloud, the failure is

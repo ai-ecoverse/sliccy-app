@@ -290,4 +290,40 @@ struct SharedTabsTests {
         await mac.start()
         #expect(mac.deviceName == "Lars’s MacBook Pro")
     }
+
+    @Test func payloadsStayWithinWhatEveryReaderTakes() throws {
+        // 200 tabs with 6,000-character queries meet every per-field limit but
+        // would serialize past the 1 MiB readers accept.
+        let query = String(repeating: "q", count: 6_000)
+        let tabs = (0..<200).map { SharedTab(id: "t\($0)", url: "https://example.com/\($0)?q=\(query)", title: "Tab \($0)", active: nil) }
+        let bounded = SharedDevicePayload(name: "Mac", groups: [.init(id: "g", name: "seven", tabs: tabs)]).bounded()
+        let data = try JSONEncoder.sharedTabs.encode(bounded)
+        #expect(data.count <= SharedTabs.maxPayloadBytes)
+        #expect(bounded.groups[0].tabs.count > 50 && bounded.groups[0].tabs.count < 200)
+        #expect(bounded.groups[0].tabs.map(\.id) == tabs.prefix(bounded.groups[0].tabs.count).map(\.id), "the first tabs are kept")
+        let record = try SharedTabsCodec.deviceRecord(device: Self.mac, platform: "mac", modifiedAt: .now, payload: bounded)
+        guard case .device(let device) = SharedTabsCodec.decode(record) else { Issue.record("its own reader refused it"); return }
+        #expect(device.tabCount == bounded.groups[0].tabs.count)
+    }
+
+    @Test func sharingTurnedOffBeforeSyncStartsStillDeletesTheRecord() async {
+        let transport = CloudKitSharedTabs(container: "iCloud.ai.sliccy.test")
+        await transport.publish(device: Self.mac, platform: "mac", modifiedAt: .now, payload: nil)
+        #expect(await transport.queued.deletions == ["device:\(Self.mac)"])
+        await transport.publish(device: Self.mac, platform: "mac", modifiedAt: .now, payload: .init(name: "Mac", groups: []))
+        #expect(await transport.queued.deletions.isEmpty)
+        #expect(await transport.queued.saves == ["device:\(Self.mac)"])
+    }
+
+    @Test func aSavedRequestIsNeverSentAgain() async throws {
+        let transport = CloudKitSharedTabs(container: "iCloud.ai.sliccy.test")
+        let request = SharedTabRequest(id: "5d1c9a1e-0000-4000-8000-000000000004", targetDevice: Self.pad, sourceDevice: Self.mac,
+                                       createdAt: .now, payload: .init(url: "https://example.com/", title: "", group: nil, from: "Mac"))
+        await transport.send(request)
+        await transport.publish(device: Self.mac, platform: "mac", modifiedAt: .now, payload: .init(name: "Mac", groups: []))
+        #expect(await transport.queued.saves == ["request:\(request.id)", "device:\(Self.mac)"])
+        await transport.recordSaved(try SharedTabsCodec.requestRecord(request))
+        // Rebuilding the zone after an account change or its deletion re-saves this alone.
+        #expect(await transport.queued.saves == ["device:\(Self.mac)"])
+    }
 }

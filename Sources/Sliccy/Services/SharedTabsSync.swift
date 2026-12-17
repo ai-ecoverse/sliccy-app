@@ -121,24 +121,30 @@ actor CloudKitSharedTabs: SharedTabsTransport, CKSyncEngineDelegate {
         case device(platform: String, modifiedAt: Date, payload: SharedDevicePayload)
         case request(SharedTabRequest)
     }
-    private let database: CKDatabase
+    private let container: String
     private var engine: CKSyncEngine?
     private var events: (@Sendable @MainActor (SharedTabsEvent) -> Void)?
     private var outgoing: [String: Outgoing] = [:]
     /// The server's last copy of each record, which a save writes over.
     private var server: [String: CKRecord] = [:]
+    /// Records to delete once the engine runs, asked for before it started.
+    private var deletions: Set<String> = []
     private var zone: CKRecordZone { CKRecordZone(zoneID: SharedTabsCodec.zoneID) }
 
+    /// The container is opened only when sharing starts.
     init(container: String = SharedTabs.container) {
-        database = CKContainer(identifier: container).privateCloudDatabase
+        self.container = container
     }
 
     func start(events: @escaping @Sendable @MainActor (SharedTabsEvent) -> Void) async {
         guard engine == nil else { return }
         self.events = events
+        let database = CKContainer(identifier: container).privateCloudDatabase
         let engine = CKSyncEngine(.init(database: database, stateSerialization: nil, delegate: self))
         engine.state.add(pendingDatabaseChanges: [.saveZone(zone)])
         engine.state.add(pendingRecordZoneChanges: outgoing.keys.map { .saveRecord(SharedTabsCodec.recordID($0)) })
+        engine.state.add(pendingRecordZoneChanges: deletions.map { .deleteRecord(SharedTabsCodec.recordID($0)) })
+        deletions = []
         self.engine = engine
         await refresh()
     }
@@ -147,11 +153,15 @@ actor CloudKitSharedTabs: SharedTabsTransport, CKSyncEngineDelegate {
         let name = SharedTabs.deviceName(device)
         if let payload {
             outgoing[name] = .device(platform: platform, modifiedAt: modifiedAt, payload: payload)
+            deletions.remove(name)
             engine?.state.add(pendingRecordZoneChanges: [.saveRecord(SharedTabsCodec.recordID(name))])
         } else {
             outgoing[name] = nil
-            engine?.state.remove(pendingRecordZoneChanges: [.saveRecord(SharedTabsCodec.recordID(name))])
-            engine?.state.add(pendingRecordZoneChanges: [.deleteRecord(SharedTabsCodec.recordID(name))])
+            // Sharing turned off before the engine started still deletes a record an
+            // earlier launch left.
+            guard let engine else { deletions.insert(name); return }
+            engine.state.remove(pendingRecordZoneChanges: [.saveRecord(SharedTabsCodec.recordID(name))])
+            engine.state.add(pendingRecordZoneChanges: [.deleteRecord(SharedTabsCodec.recordID(name))])
         }
     }
 
@@ -164,7 +174,8 @@ actor CloudKitSharedTabs: SharedTabsTransport, CKSyncEngineDelegate {
     func delete(request id: String) async {
         let name = SharedTabs.requestName(id)
         outgoing[name] = nil
-        engine?.state.add(pendingRecordZoneChanges: [.deleteRecord(SharedTabsCodec.recordID(name))])
+        guard let engine else { deletions.insert(name); return }
+        engine.state.add(pendingRecordZoneChanges: [.deleteRecord(SharedTabsCodec.recordID(name))])
     }
 
     func refresh() async {
@@ -195,12 +206,13 @@ actor CloudKitSharedTabs: SharedTabsTransport, CKSyncEngineDelegate {
             }
             for deletion in changes.deletions where deletion.recordID.zoneID == SharedTabsCodec.zoneID {
                 server[deletion.recordID.recordName] = nil
+                retireRequest(deletion.recordID.recordName)
                 removed.append(deletion.recordID.recordName)
             }
             if !devices.isEmpty || !requests.isEmpty { await emit(.received(devices: devices, requests: requests)) }
             if !removed.isEmpty { await emit(.removed(removed)) }
         case .sentRecordZoneChanges(let sent):
-            for record in sent.savedRecords { server[record.recordID.recordName] = record }
+            for record in sent.savedRecords { recordSaved(record) }
             var retry: [CKSyncEngine.PendingRecordZoneChange] = []
             var failure: String?
             for failed in sent.failedRecordSaves {
@@ -261,6 +273,22 @@ actor CloudKitSharedTabs: SharedTabsTransport, CKSyncEngineDelegate {
         // A save with no record (this device stopped sharing) leaves the queue.
         return await CKSyncEngine.RecordZoneChangeBatch(pendingChanges: changes) { ready[$0] }
     }
+
+    /// The server took `record`. A sent tab is the target's to open and delete
+    /// from here on, so rebuilding the zone never sends it again.
+    func recordSaved(_ record: CKRecord) {
+        server[record.recordID.recordName] = record
+        retireRequest(record.recordID.recordName)
+    }
+
+    private func retireRequest(_ name: String) {
+        guard name.hasPrefix("request:") else { return }
+        outgoing[name] = nil
+        server[name] = nil
+    }
+
+    /// What waits to be saved and deleted, by record name; for tests.
+    var queued: (saves: Set<String>, deletions: Set<String>) { (Set(outgoing.keys), deletions) }
 
     private func record(for name: String) -> CKRecord? {
         switch outgoing[name] {

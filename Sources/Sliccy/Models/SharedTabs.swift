@@ -19,6 +19,9 @@ enum SharedTabs {
     static let maxTitleBytes = 512
     static let maxNameBytes = 256
     static let maxIDBytes = 128
+    /// The most a device payload's JSON holds, well under the 1 MiB readers
+    /// accept and CloudKit's record limit, however long the addresses.
+    static let maxPayloadBytes = 512 * 1024
     /// A device that hasn't written for this long is no longer shown.
     static let deviceTTL: TimeInterval = 30 * 24 * 60 * 60
     /// A request its device hasn't taken by then is deleted unopened.
@@ -27,6 +30,11 @@ enum SharedTabs {
     static let clockSkew: TimeInterval = 5 * 60
 
     static func deviceName(_ id: String) -> String { "device:" + id }
+
+    /// How many bytes `value` takes as payload JSON; one that doesn't encode takes the whole budget.
+    static func encodedSize(_ value: some Encodable) -> Int {
+        (try? JSONEncoder.sharedTabs.encode(value))?.count ?? maxPayloadBytes
+    }
     static func requestName(_ id: String) -> String { "request:" + id }
 
     /// A lowercase UUID, which device and request identities are.
@@ -91,25 +99,40 @@ struct SharedDevicePayload: Codable, Equatable, Sendable {
     var name: String
     var groups: [SharedTabGroup]
 
-    /// Within the contract's limits: only openable addresses, bounded text, and at
-    /// most `maxGroups` groups and `maxTabs` tabs in all.
+    /// Within the contract's limits: only openable addresses, bounded text, at
+    /// most `maxGroups` groups and `maxTabs` tabs in all, and no more tabs than
+    /// fit `maxPayloadBytes` once encoded, so every reader takes the record.
     func bounded() -> SharedDevicePayload {
         var budget = SharedTabs.maxTabs
+        let name = SharedTabs.text(name, limit: SharedTabs.maxNameBytes)
+        // The envelope, then each group's and tab's JSON with its separators.
+        var bytes = 64 + SharedTabs.encodedSize(name)
+        var full = false
         var groups: [SharedTabGroup] = []
         var seen = Set<String>()
         for group in self.groups.prefix(SharedTabs.maxGroups) {
             let id = SharedTabs.text(group.id, limit: SharedTabs.maxIDBytes)
-            guard !id.isEmpty, seen.insert(id).inserted, budget > 0 else { continue }
+            let groupName = SharedTabs.text(group.name, limit: SharedTabs.maxNameBytes)
+            let groupBytes = 48 + SharedTabs.encodedSize([id, groupName])
+            guard !id.isEmpty, seen.insert(id).inserted, budget > 0, !full,
+                  bytes + groupBytes <= SharedTabs.maxPayloadBytes else { continue }
+            bytes += groupBytes
             var tabIDs = Set<String>()
-            let tabs = group.tabs.compactMap { tab -> SharedTab? in
+            var tabs: [SharedTab] = []
+            for tab in group.tabs where budget > 0 && !full {
                 let tabID = SharedTabs.text(tab.id, limit: SharedTabs.maxIDBytes)
-                guard !tabID.isEmpty, tabIDs.insert(tabID).inserted, let url = SharedTabs.webAddress(tab.url) else { return nil }
-                return SharedTab(id: tabID, url: url, title: SharedTabs.text(tab.title, limit: SharedTabs.maxTitleBytes), active: tab.active == true ? true : nil)
-            }.prefix(budget)
-            budget -= tabs.count
-            groups.append(.init(id: id, name: SharedTabs.text(group.name, limit: SharedTabs.maxNameBytes), tabs: Array(tabs)))
+                guard !tabID.isEmpty, !tabIDs.contains(tabID), let url = SharedTabs.webAddress(tab.url) else { continue }
+                let kept = SharedTab(id: tabID, url: url, title: SharedTabs.text(tab.title, limit: SharedTabs.maxTitleBytes), active: tab.active == true ? true : nil)
+                let size = SharedTabs.encodedSize(kept) + 1
+                guard bytes + size <= SharedTabs.maxPayloadBytes else { full = true; break }
+                bytes += size
+                tabIDs.insert(tabID)
+                tabs.append(kept)
+                budget -= 1
+            }
+            groups.append(.init(id: id, name: groupName, tabs: tabs))
         }
-        return .init(name: SharedTabs.text(name, limit: SharedTabs.maxNameBytes), groups: groups)
+        return .init(name: name, groups: groups)
     }
 }
 
