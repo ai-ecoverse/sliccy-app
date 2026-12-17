@@ -157,7 +157,7 @@ struct SharedTabsTests {
         let mac = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.mac, deviceName: "Mac")
         let pad = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.pad, deviceName: "iPad")
         var opened: [SharedTabRequest] = []
-        mac.onRequest = { request in opened.append(request); Task { await mac.finish(request) } }
+        mac.onRequest = { request in opened.append(request); return true }
         await mac.start()
         await pad.start()
         #expect(await pad.send(url: "https://example.com/read", title: "Read", to: Self.mac, group: "instance"))
@@ -179,7 +179,7 @@ struct SharedTabsTests {
         let transport = InMemorySharedTabs(zone: zone)
         let mac = SharedTabsSync(transport: transport, deviceId: Self.mac, deviceName: "Mac", clock: { now })
         var opened = 0
-        mac.onRequest = { _ in opened += 1 }
+        mac.onRequest = { _ in opened += 1; return true }
         let old = SharedTabRequest(id: "5d1c9a1e-0000-4000-8000-000000000002", targetDevice: Self.mac, sourceDevice: Self.pad,
                                    createdAt: now - SharedTabs.requestTTL - 1, payload: .init(url: "https://example.com/", title: "", group: nil, from: "iPad"))
         transport.save(try SharedTabsCodec.requestRecord(old))
@@ -215,5 +215,79 @@ struct SharedTabsTests {
         #expect(SharedDeviceView.device(SharedDeviceView.tag(Self.pad)) == Self.pad)
         #expect(SharedDeviceView.device("device:nope") == nil)
         #expect(SharedDeviceView.device(Destination.browsers.rawValue) == nil)
+    }
+
+    private func settle(_ zone: InMemorySharedTabsZone, until done: () -> Bool) async {
+        for _ in 0..<50 where !done() { await Task.yield() }
+    }
+
+    @Test func aTabThatDidntOpenStaysInICloudAndOpensOnRetry() async throws {
+        let zone = InMemorySharedTabsZone()
+        let mac = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.mac, deviceName: "Mac")
+        let pad = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.pad, deviceName: "iPad")
+        var opens = false
+        var attempts = 0
+        mac.onRequest = { _ in attempts += 1; return opens }
+        await mac.start()
+        #expect(await pad.send(url: "https://example.com/later", title: "Later", to: Self.mac))
+        await settle(zone) { attempts == 1 }
+        for _ in 0..<10 { await Task.yield() }
+        #expect(attempts == 1)
+        // A failed open doesn't acknowledge delivery: the request stays for a retry.
+        #expect(zone.records.keys.contains { $0.hasPrefix("request:") })
+        opens = true
+        mac.retryPending()
+        await settle(zone) { !zone.records.keys.contains { $0.hasPrefix("request:") } }
+        #expect(attempts == 2)
+        #expect(!zone.records.keys.contains { $0.hasPrefix("request:") })
+        // Once opened, it isn't offered again.
+        mac.retryPending()
+        await mac.refresh()
+        for _ in 0..<10 { await Task.yield() }
+        #expect(attempts == 2)
+    }
+
+    @Test func aTabSentWithoutAReadyBrowserIsntAcknowledgedAndIsReportedOnce() async {
+        let store = WorkspaceStore(defaults: nil)
+        let request = SharedTabRequest(id: "5d1c9a1e-0000-4000-8000-000000000003", targetDevice: Self.mac, sourceDevice: Self.pad,
+                                       createdAt: .now, payload: .init(url: "https://example.com/", title: "", group: nil, from: "iPad"))
+        #expect(await store.receive(request) == false)
+        #expect(store.errorMessage?.contains("iPad") == true)
+        #expect(store.showNewSession == false, "a tab sent here never starts a browser")
+        store.errorMessage = nil
+        #expect(await store.receive(request) == false)
+        #expect(store.errorMessage == nil)
+    }
+
+    @Test func queryOnlyNavigationIsPublishedThoughTheListingIsUnchanged() async throws {
+        let zone = InMemorySharedTabsZone()
+        let sync = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.mac, deviceName: "Mac")
+        let store = WorkspaceStore(defaults: nil, sharedTabs: sync)
+        var session = Session(name: "seven", device: "This Mac", kind: .browser, profile: "Default", connection: .connected, access: .init(browser: "chrome"))
+        session.usesLiveRuntime = true
+        session.localBrowserProfile = "Default"
+        store.sessions = [session]
+        store.localBrowserEndpoints[session.id] = "http://127.0.0.1:9222"
+        store.browserTabs[session.id] = .init(tabs: [BrowserTab(id: "T", title: "Search", url: "https://example.com/search?q=…")], loaded: true)
+        var query = "one"
+        store.browserTargets = { _ in [BrowserTabClient.Target(id: "T", type: "page", url: "https://example.com/search?q=\(query)")] }
+        func published() throws -> String? {
+            guard let data = zone.records["device:\(Self.mac)"]?.encryptedValues["payload"] as? Data else { return nil }
+            return try JSONDecoder().decode(SharedDevicePayload.self, from: data).groups.first?.tabs.first?.url
+        }
+        await store.publishSharedTabs()
+        #expect(try published() == "https://example.com/search?q=one")
+        query = "two"
+        await store.publishSharedTabs()
+        #expect(try published() == "https://example.com/search?q=two")
+    }
+
+    @Test func theMacsNameIsLookedUpWhenSharingStarts() async {
+        let zone = InMemorySharedTabsZone()
+        let mac = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.mac, deviceName: "Mac",
+                                 resolveName: { "Lars’s MacBook Pro" })
+        #expect(mac.deviceName == "Mac")
+        await mac.start()
+        #expect(mac.deviceName == "Lars’s MacBook Pro")
     }
 }

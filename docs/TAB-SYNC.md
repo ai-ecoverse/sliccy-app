@@ -16,7 +16,9 @@ address its browser reports for that target in `/json/list` at the same loopback
 CDP endpoint. A tab is shared only when that address has the listed tab's scheme,
 host, port and path. If the endpoint doesn't report the full address, for example
 a bridge that reports only the origin, the tab is left out. Only `http` and `https`
-addresses without credentials are shared.
+addresses without credentials are shared. Addresses are resolved again on every pass,
+every 15 seconds, since the redacted listing stays the same when only a query
+changes. An unchanged record isn't written to iCloud again.
 
 Each instance is one group, named as the sidebar names it. Sharing is on by default
 and can be turned off in Settings → General → Tabs. Turning it off deletes this
@@ -98,15 +100,18 @@ Record name `request:<id>`, a new lowercase UUID for each request.
 | `createdAt` | Date | |
 | `payload` | encrypted Bytes | `{"url": "https://…", "title": "…", "group": "<group id or null>", "from": "<sender's name>"}` |
 
-The target device opens the address once, then deletes the record. It opens in the
-named group's instance or Space when that is available, and otherwise where web links
-go. Any device deletes a request older than seven days without opening it. Only
-`http` and `https` addresses are opened.
+The target device opens the address once, and deletes the record only after the tab
+opened. It opens in the named group's instance or Space when that is available, and
+otherwise in an attached browser where web links go. On the Mac, a tab sent while no
+SLICC browser is ready never starts one: the request stays in iCloud, the failure is
+reported once, and Sliccy tries again every 15 seconds. Any device deletes a request
+older than seven days without opening it. Only `http` and `https` addresses are opened.
 
 ## Sync
 
 The Mac runs `CKSyncEngine` over the zone. It keeps no state between launches: each
-launch fetches the whole zone and publishes again. It registers for remote
+launch fetches the whole zone and publishes again. The Mac's name is looked up
+(`SCDynamicStoreCopyComputerName`) off the main thread when sharing starts. It registers for remote
 notifications and also fetches every five minutes.
 
 Sliccy Browser fetches the zone with `CKFetchRecordZoneChangesOperation` and saves

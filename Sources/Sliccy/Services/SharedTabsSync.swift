@@ -2,6 +2,7 @@ import CloudKit
 import Foundation
 import Observation
 import Security
+import SystemConfiguration
 
 /// What the CloudKit transport reports.
 enum SharedTabsEvent: Sendable {
@@ -359,29 +360,39 @@ final class SharedTabsSync {
     private(set) var devices: [SharedDevice] = []
     private(set) var status: String?
     @ObservationIgnored let deviceId: String
-    @ObservationIgnored let deviceName: String
+    /// What this Mac calls itself in its record and in the tabs it sends.
+    @ObservationIgnored private(set) var deviceName: String
     @ObservationIgnored private let transport: any SharedTabsTransport
     @ObservationIgnored private let clock: () -> Date
     @ObservationIgnored private var known: [String: SharedDevice] = [:]
     @ObservationIgnored private var pending: [String: SharedTabRequest] = [:]
     @ObservationIgnored private var delivered: Set<String> = []
+    /// Requests whose opening is under way, so a second delivery doesn't open them twice.
+    @ObservationIgnored private var opening: Set<String> = []
+    /// Asks the system for this Mac's name; it runs off the main thread at start.
+    @ObservationIgnored private let resolveName: (@Sendable () -> String?)?
     @ObservationIgnored private var published: (payload: SharedDevicePayload?, at: Date)?
-    /// Called once for each tab another device sent here.
-    @ObservationIgnored var onRequest: ((SharedTabRequest) -> Void)? {
+    /// Opens a tab another device sent here and answers whether it opened. Only an
+    /// opened tab's request is deleted; one that didn't open stays for `retryPending`.
+    @ObservationIgnored var onRequest: ((SharedTabRequest) async -> Bool)? {
         didSet { deliverPending() }
     }
 
-    init(transport: any SharedTabsTransport, deviceId: String, deviceName: String, clock: @escaping () -> Date = Date.init) {
+    init(transport: any SharedTabsTransport, deviceId: String, deviceName: String, clock: @escaping () -> Date = Date.init,
+         resolveName: (@Sendable () -> String?)? = nil) {
         self.transport = transport
         self.deviceId = deviceId.lowercased()
         self.deviceName = deviceName
         self.clock = clock
+        self.resolveName = resolveName
     }
 
+    /// The app's sharing, when this build is signed with CloudKit. The Mac's name is
+    /// looked up when sharing starts, off the main thread, since the lookup can block.
     static func app(defaults: UserDefaults = .standard) -> SharedTabsSync? {
         guard entitled else { return nil }
-        return SharedTabsSync(transport: CloudKitSharedTabs(), deviceId: deviceId(defaults: defaults),
-                              deviceName: Host.current().localizedName ?? "Mac")
+        return SharedTabsSync(transport: CloudKitSharedTabs(), deviceId: deviceId(defaults: defaults), deviceName: "Mac",
+                              resolveName: { SCDynamicStoreCopyComputerName(nil, nil) as String? })
     }
 
     static var entitled: Bool {
@@ -398,6 +409,9 @@ final class SharedTabsSync {
     }
 
     func start() async {
+        if let resolveName, let name = await Task.detached(operation: resolveName).value, !name.isEmpty {
+            deviceName = name
+        }
         await transport.start { [weak self] event in self?.apply(event) }
     }
 
@@ -421,9 +435,6 @@ final class SharedTabsSync {
         await transport.send(request)
         return true
     }
-
-    /// Deletes a request this Mac took, so it isn't opened again.
-    func finish(_ request: SharedTabRequest) async { await transport.delete(request: request.id) }
 
     func apply(_ event: SharedTabsEvent) {
         let now = clock()
@@ -460,12 +471,29 @@ final class SharedTabsSync {
 
     func device(_ id: String) -> SharedDevice? { devices.first { $0.id == id } }
 
+    /// Offers again the requests whose tab didn't open, such as while no browser was
+    /// ready. Expired ones are dropped as they arrive.
+    func retryPending() { deliverPending() }
+
     private func deliverPending() {
         guard let onRequest else { return }
-        for request in pending.values.sorted(by: { $0.createdAt < $1.createdAt }) {
-            pending[request.id] = nil
-            delivered.insert(request.id)
-            onRequest(request)
+        let now = clock()
+        for request in pending.values.sorted(by: { $0.createdAt < $1.createdAt }) where !opening.contains(request.id) {
+            guard now.timeIntervalSince(request.createdAt) <= SharedTabs.requestTTL else {
+                pending[request.id] = nil
+                Task { await transport.delete(request: request.id) }
+                continue
+            }
+            opening.insert(request.id)
+            Task { [weak self] in
+                let opened = await onRequest(request)
+                guard let self else { return }
+                self.opening.remove(request.id)
+                guard opened else { return }
+                self.pending[request.id] = nil
+                self.delivered.insert(request.id)
+                await self.transport.delete(request: request.id)
+            }
         }
     }
 }

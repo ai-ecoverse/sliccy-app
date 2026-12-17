@@ -91,7 +91,10 @@ final class WorkspaceStore {
         didSet { defaults?.set(shareTabs, forKey: Self.shareTabsKey); shareTabsChanged() }
     }
     @ObservationIgnored var sharedTabsTask: Task<Void, Never>?
-    @ObservationIgnored var sharedResolutions: [UUID: SharedResolution] = [:]
+    /// Lists a browser's targets with their full addresses; tests stand in for the endpoint.
+    @ObservationIgnored var browserTargets: @MainActor (String) async throws -> [BrowserTabClient.Target] = { try await BrowserTabClient.targets(endpoint: $0) }
+    /// Tabs sent here whose failure to open was already reported.
+    @ObservationIgnored var reportedRequests: Set<String> = []
     @ObservationIgnored var liveProcesses: [UUID: CLIProcess] = [:]
     @ObservationIgnored var promptProcesses: [UUID: CLIProcess] = [:]
     @ObservationIgnored var liveTokens: [UUID: UUID] = [:]
