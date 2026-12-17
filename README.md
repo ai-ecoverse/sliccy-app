@@ -99,6 +99,12 @@ with newer CLI releases. Updating it is separate from getting this local build r
   restored from iCloud only for the same URL fingerprint. Settings → General can turn
   sync off. iCloud key-value storage is not end-to-end encrypted unless Advanced Data
   Protection is on. Builds without the entitlement never write join URLs to it.
+- Signed releases with CloudKit enabled share tabs with Sliccy Browser on iPhone, iPad
+  and Apple Vision Pro through its iCloud container (`iCloud.ai.sliccy.browser`, zone
+  `SliccyTabs`). Only the tabs an instance's Browser tabs section lists are shared,
+  with the full addresses the browser reports. Sliccy Browser's tabs appear in the
+  sidebar, and a tab can be sent either way. Settings → General → Tabs turns sharing
+  off. See [tab sharing](docs/TAB-SYNC.md).
 - Closing the window keeps the menu-bar app running. Quitting disconnects live
   links and leaves the browser open. Live connections and simulated screen sharing
   never resume automatically after a quit.

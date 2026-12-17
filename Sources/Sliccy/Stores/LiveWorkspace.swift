@@ -392,6 +392,8 @@ extension WorkspaceStore {
     }
 
     func shutdown() {
+        // This Mac's record stays in iCloud, as the tabs stay open in its browsers.
+        stopSharedTabs()
         for session in sessions where session.isLive { disconnectLive(session.id) }
         save()
     }

@@ -85,6 +85,16 @@ final class WorkspaceStore {
     var iCloudJoins: Bool {
         didSet { defaults?.set(iCloudJoins, forKey: "sliccy.joins.icloud"); iCloudJoinsChanged() }
     }
+    /// Tab sharing with Sliccy Browser through CloudKit; nil without the CloudKit entitlement.
+    @ObservationIgnored let sharedTabs: SharedTabsSync?
+    var shareTabs: Bool {
+        didSet { defaults?.set(shareTabs, forKey: Self.shareTabsKey); shareTabsChanged() }
+    }
+    @ObservationIgnored var sharedTabsTask: Task<Void, Never>?
+    /// Lists a browser's targets with their full addresses; tests stand in for the endpoint.
+    @ObservationIgnored var browserTargets: @MainActor (String) async throws -> [BrowserTabClient.Target] = { try await BrowserTabClient.targets(endpoint: $0) }
+    /// Tabs sent here whose failure to open was already reported.
+    @ObservationIgnored var reportedRequests: Set<String> = []
     @ObservationIgnored var liveProcesses: [UUID: CLIProcess] = [:]
     @ObservationIgnored var promptProcesses: [UUID: CLIProcess] = [:]
     @ObservationIgnored var liveTokens: [UUID: UUID] = [:]
@@ -108,13 +118,15 @@ final class WorkspaceStore {
     private static let legacyStorageKey = "sliccy.demo.sessions.v1"
 
     init(preview: Bool = false, runtime: any SessionRuntime = MockRuntime(), defaults: UserDefaults? = .standard,
-         joinVault: JoinURLVault? = nil, joinSync: ICloudJoinSync? = nil) {
+         joinVault: JoinURLVault? = nil, joinSync: ICloudJoinSync? = nil, sharedTabs: SharedTabsSync? = nil) {
         self.isDemo = preview
         self.runtime = runtime
         self.defaults = defaults
         self.joinVault = preview ? nil : joinVault
         self.joinSync = preview ? nil : joinSync
         self.iCloudJoins = defaults?.object(forKey: "sliccy.joins.icloud") as? Bool ?? true
+        self.sharedTabs = preview ? nil : sharedTabs
+        self.shareTabs = defaults?.object(forKey: Self.shareTabsKey) as? Bool ?? true
         self.linkSessionID = defaults?.string(forKey: "sliccy.links.session").flatMap(UUID.init(uuidString:))
         self.cliExecutable = defaults?.string(forKey: "sliccy.cli.path") ?? CLIClient.defaultExecutable
         self.playwrightExecutable = defaults?.string(forKey: "sliccy.playwright.path") ?? TabRunner.defaultExecutable

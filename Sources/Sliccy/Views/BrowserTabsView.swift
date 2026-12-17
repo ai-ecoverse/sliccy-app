@@ -123,6 +123,13 @@ struct BrowserTabsView: View {
                     .disabled(!store.canTeleport(.init(session: session.id, tab: tab.id), to: destination.id))
             }
         }.disabled(destinations.isEmpty)
+        if session.isLive, store.sharedTabs != nil {
+            Menu("Send to") {
+                ForEach(store.sharedTabTargets) { device in
+                    Button(device.name.isEmpty ? "Unnamed device" : device.name) { store.sendTab(tab.id, in: session.id, to: device.id) }
+                }
+            }.disabled(store.sharedTabTargets.isEmpty)
+        }
         Button("Copy Address") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(tab.url, forType: .string)
@@ -152,7 +159,7 @@ struct BrowserTabsView: View {
 
 /// The site's favicon, or a globe until (or unless) one loads. The front tab gets an accent ring.
 /// In dark mode icons sit on a light tile, since many are drawn for light tab strips.
-private struct TabIcon: View {
+struct TabIcon: View {
     let favicons: FaviconCache
     let tab: BrowserTab
     let allowPrivate: Bool
