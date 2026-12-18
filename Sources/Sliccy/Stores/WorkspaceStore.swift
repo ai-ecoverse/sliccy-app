@@ -359,6 +359,7 @@ final class WorkspaceStore {
     func remove(_ id: UUID) {
         if session(id)?.isLive == true { disconnectLive(id); forgetJoin(id); joinCredentials[id] = nil }
         relaunchFailed.remove(id)
+        inheritedProcesses[id] = nil
         cancelStream(id)
         connections[id]?.cancel()
         connections[id] = nil

@@ -92,12 +92,20 @@ extension WorkspaceStore {
             guard let self else { return }
             var failure: String?
             do {
+                // Never overlap the previous CLI: this launch's, or one a relaunch inherited
+                // and Disconnect stopped waiting for.
+                let inherited = self.inheritedProcesses[id] ?? []
+                let system = self.relaunchSystem
+                let previousRunning = { @MainActor in
+                    self.retiringProcesses[id]?.runningPID != nil || inherited.contains(where: system.isRunning)
+                }
                 let deadline = ContinuousClock.now.advanced(by: .seconds(8))
-                while self.retiringProcesses[id]?.runningPID != nil, ContinuousClock.now < deadline {
+                while previousRunning(), ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(50))
                 }
-                guard self.retiringProcesses[id]?.runningPID == nil else { throw CLIControlError.timeout }
+                guard !previousRunning() else { throw CLIControlError.timeout }
                 self.retiringProcesses[id] = nil
+                if self.inheritedProcesses[id] == inherited { self.inheritedProcesses[id] = nil }
                 try Task.checkCancellation()
                 let capabilities = try await CLIClient.capabilities(at: executable)
                 guard !Task.isCancelled, self.liveTokens[id] == token else { return }
@@ -279,7 +287,7 @@ extension WorkspaceStore {
     func disconnectLive(_ id: UUID) {
         configurationTasks.removeValue(forKey: id)?.cancel()
         reconfiguring.remove(id)
-        inheritedProcesses[id] = nil
+        // Inherited processes stay known until they exit, so the next Connect waits for them.
         relaunching.remove(id)
         credentialOffers.remove(id)
         leaseSupported.remove(id)

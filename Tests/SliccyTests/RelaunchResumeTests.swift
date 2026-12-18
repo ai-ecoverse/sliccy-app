@@ -292,10 +292,17 @@ struct RelaunchResumeTests {
         new.disconnect(first.id)
         #expect(!new.reconfiguring.contains(first.id))
         #expect(WorkspaceStore.loadRelaunchLinks(defaults)?.links.map(\.id) == [second.id])
+        // Connect right away waits for the inherited CLI, as it does for one of its own.
+        new.reconnect(first.id)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(new.session(first.id)?.connection == .connecting)
+        #expect(new.liveProcesses[first.id] == nil)
         exit.lock.withLock { exit.exited = true }
         await task.value
-        #expect(new.liveTokens[first.id] == nil)
+        // Then it goes on, and fails here only because the test's CLI can't start.
+        await settle(new, [first.id])
         #expect(new.session(first.id)?.connection == .disconnected)
+        #expect(new.inheritedProcesses[first.id] == nil)
         #expect(!new.relaunchFailed.contains(first.id))
         #expect(new.liveTokens[second.id] != nil)
         await settle(new, [second.id])
