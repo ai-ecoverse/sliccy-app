@@ -145,6 +145,14 @@ struct RelaunchResumeTests {
         #expect(new.session(stuck.id)?.connection == .disconnected)
         #expect(new.session(stuck.id)?.connectionMessage?.contains("has not exited") == true)
         #expect(new.statusTitle(try #require(new.session(stuck.id))) == "Couldn't reconnect")
+        // Still running, so it stays known: Connect waits for it rather than overlapping it.
+        #expect(new.inheritedProcesses[stuck.id] == [foreign])
+        #expect(new.inheritedProcesses[linked.id] == nil)
+        new.reconnect(stuck.id)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(new.session(stuck.id)?.connection == .connecting)
+        #expect(new.liveProcesses[stuck.id] == nil)
+        new.disconnect(stuck.id)
         await settle(new, [linked.id])
     }
 

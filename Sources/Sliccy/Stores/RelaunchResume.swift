@@ -151,6 +151,8 @@ extension WorkspaceStore {
         for link in resumed {
             let task = Task { [weak self] in
                 await Self.waitForExit(link.processes, system: system, for: graceWait)
+                // Deliberately also after Disconnect cancelled the wait: the orphan has no
+                // reader, and detaching it is what Disconnect asks for. The browser stays open.
                 // A crash leaves its CLIs running with no one reading them. Only an orphan with
                 // the same PID and start time is ours; SIGTERM detaches it and keeps its browser open.
                 for process in link.processes where system.isOrphan(process) { _ = system.signal(process.pid, SIGTERM) }
@@ -161,11 +163,12 @@ extension WorkspaceStore {
                 guard let self, !Task.isCancelled, self.reconfiguring.contains(link.id) else { return }
                 self.configurationTasks[link.id] = nil
                 self.reconfiguring.remove(link.id)
-                self.inheritedProcesses[link.id] = nil
                 guard !link.processes.contains(where: system.isRunning) else {
+                    // Kept, so a later Connect still waits for it instead of overlapping it.
                     self.couldNotReconnect(link.id, "the previous CLI has not exited. Quit that process, then connect.")
                     return
                 }
+                self.inheritedProcesses[link.id] = nil
                 // When the CLI can't list browsers, link anyway: it reuses an open one.
                 if let profile = self.session(link.id)?.localBrowserProfile, let open,
                    !open.contains(where: { $0.hosts(profile: profile) }) {

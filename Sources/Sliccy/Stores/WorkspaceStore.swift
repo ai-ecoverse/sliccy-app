@@ -122,8 +122,12 @@ final class WorkspaceStore {
     /// Sessions that were live before the relaunch and couldn't be linked again.
     var relaunchFailed: Set<UUID> = []
     @ObservationIgnored var relaunchSystem = RelaunchSystem()
-    /// Running CDP browsers, or nil when the CLI can't say. Tests stand in for the CLI.
-    @ObservationIgnored var listBrowsers: @MainActor (String) async -> [CLIBrowserEndpoint]? = { try? await CLIClient.browserEndpoints(at: $0) }
+    /// Running CDP browsers, or nil when the CLI can't say, including a CLI whose
+    /// capabilities don't list `browsers --json`. Tests stand in for the CLI.
+    @ObservationIgnored var listBrowsers: @MainActor (String) async -> [CLIBrowserEndpoint]? = { path in
+        guard (try? await CLIClient.capabilities(at: path))?.commands["browsers"]?.json == "document" else { return nil }
+        return try? await CLIClient.browserEndpoints(at: path)
+    }
     /// Set by `shutdown`, so detaching the links doesn't erase the record of them.
     @ObservationIgnored var stopping = false
     let isDemo: Bool

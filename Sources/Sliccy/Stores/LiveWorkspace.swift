@@ -134,7 +134,7 @@ extension WorkspaceStore {
                 // update) is attached to; launching the profile again would find it in use.
                 // Six's profile is attached to by the CLI itself.
                 var attach: String?
-                if let profile, !CLIInvocation.usesSixHome(profile), capabilities.commands["browsers"]?.json == "document" {
+                if let profile, !CLIInvocation.usesSixHome(profile) {
                     attach = await self.listBrowsers(executable)?.first { $0.hosts(profile: profile) }?.attachID
                     guard !Task.isCancelled, self.liveTokens[id] == token else { return }
                 }
