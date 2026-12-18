@@ -410,6 +410,48 @@ struct RelaunchResumeTests {
         #expect(runs.split(separator: "\n") == ["chrome", "cdp:127.0.0.1:9"])
     }
 
+    @Test func aRelinkAfterARestartAsksForCapabilitiesOnce() async throws {
+        let (defaults, domain) = try defaults()
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let dir = FileManager.default.temporaryDirectory.appending(path: "sliccy-relaunch-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let capabilities = Bundle.module.resourceURL!.appending(path: "Fixtures/capabilities.json")
+        let linked = #"{"schema":1,"event":"linked","caps":["cdp"],"tab":"https://www.sliccy.ai/7/"}"#
+        let profileDir = LocalBrowserChoice.profilesDirectory.appendingPathComponent("work").path
+        let browsers = #"{"schema":1,"entries":[{"id":"cdp:127.0.0.1:9","kind":"endpoint","endpoint":{"cdp":"http://127.0.0.1:9","userDataDir":"\#(profileDir)"}}]}"#
+        try browsers.write(to: dir.appending(path: "browsers.json"), atomically: true, encoding: .utf8)
+        let script = dir.appending(path: "slicc")
+        try """
+        #!/bin/sh
+        echo "$1" >> "\(dir.path)/calls"
+        if [ "$1" = capabilities ]; then cat '\(capabilities.path)'; exit 0; fi
+        if [ "$1" = browsers ]; then cat "\(dir.path)/browsers.json"; exit 0; fi
+        printf '%s\\n' '\(linked)'
+        exec sleep 60
+        """.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        defaults.set(script.path, forKey: "sliccy.cli.path")
+        let work = local("Work", .connected, profile: "work")
+        let old = WorkspaceStore(defaults: defaults)
+        old.sessions = [work]
+        old.save()
+        old.shutdown()
+
+        let store = WorkspaceStore(defaults: defaults)
+        defer { store.shutdown() }
+        store.relaunchSystem = system
+        let task = try #require(store.resumeAfterRelaunch(graceWait: .zero, detachWait: .zero))
+        await task.value
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while store.session(work.id)?.connection != .connected, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(store.session(work.id)?.connection == .connected)
+        let calls = try String(contentsOf: dir.appending(path: "calls"), encoding: .utf8).split(separator: "\n")
+        #expect(calls == ["capabilities", "browsers", "browsers", "--browser"])
+    }
+
     @Test func aNewSessionIsSavedWithItsCLIBeforeItsFirstEvent() async throws {
         let (defaults, domain) = try defaults()
         defer { defaults.removePersistentDomain(forName: domain) }
