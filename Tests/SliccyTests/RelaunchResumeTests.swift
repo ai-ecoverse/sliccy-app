@@ -356,7 +356,8 @@ struct RelaunchResumeTests {
         fi
         echo "$2" >> "\(dir.path)/runs"
         printf '%s\\n' '\(linked)'
-        exec sleep 8
+        # Runs until the store's shutdown stops it (each test defers one), as the CLI does.
+        exec sleep 60
         """.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         defaults.set(script.path, forKey: "sliccy.cli.path")
@@ -392,6 +393,40 @@ struct RelaunchResumeTests {
         // The first run launched the profile; the relink attaches to the browser that stayed open.
         let runs = try String(contentsOf: dir.appending(path: "runs"), encoding: .utf8)
         #expect(runs.split(separator: "\n") == ["chrome", "cdp:127.0.0.1:9"])
+    }
+
+    @Test func aNewSessionIsSavedWithItsCLIBeforeItsFirstEvent() async throws {
+        let (defaults, domain) = try defaults()
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let dir = FileManager.default.temporaryDirectory.appending(path: "sliccy-relaunch-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let capabilities = Bundle.module.resourceURL!.appending(path: "Fixtures/capabilities.json")
+        let script = dir.appending(path: "slicc")
+        // Starts, then says nothing until it is stopped: a crash now must not lose the session.
+        try """
+        #!/bin/sh
+        if [ "$1" = capabilities ]; then cat '\(capabilities.path)'; exit 0; fi
+        if [ "$1" = browsers ]; then echo '{"schema":1,"entries":[]}'; exit 0; fi
+        exec sleep 60
+        """.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        defaults.set(script.path, forKey: "sliccy.cli.path")
+
+        let store = WorkspaceStore(defaults: defaults)
+        defer { store.shutdown() }
+        let id = store.createLocalBrowser(name: "New", profile: "work")
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while store.liveProcesses[id]?.runningPID == nil || WorkspaceStore.loadRelaunchLinks(defaults) == nil,
+              ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let pid = try #require(store.liveProcesses[id]?.runningPID)
+        #expect(WorkspaceStore.loadRelaunchLinks(defaults)?.links.first?.processes.map(\.pid) == [pid])
+        // What the next launch would load after a crash here: the session and its link.
+        let next = WorkspaceStore(defaults: defaults)
+        #expect(next.session(id)?.localBrowserProfile == "work")
+        #expect(next.pendingRelaunch?.links.map(\.id) == [id])
     }
 
     @Test func processIdentityRejectsAReusedPID() async throws {

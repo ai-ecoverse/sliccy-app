@@ -51,7 +51,8 @@ struct LocalBrowserAttachTests {
         if [ "$1" = capabilities ]; then cat '\(capabilities.path)'; exit 0; fi
         printf '%s\\n' "$@" > "\(dir.path)/args"
         printf '%s\\n' '\(linked)'
-        exec sleep 8
+        # Runs until the store's shutdown stops it (each test defers one), as the CLI does.
+        exec sleep 60
         """.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         return (script.path, dir)
@@ -61,11 +62,11 @@ struct LocalBrowserAttachTests {
         let (path, dir) = try fakeCLI()
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = WorkspaceStore(defaults: nil)
+        defer { store.shutdown() }
         store.cliExecutable = path
         var listed = 0
         store.listBrowsers = { _ in listed += 1; return open }
         let id = store.createLocalBrowser(name: "Work", profile: profile)
-        defer { store.shutdown() }
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while store.session(id)?.connection != .connected, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
