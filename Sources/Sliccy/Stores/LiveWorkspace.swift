@@ -155,8 +155,9 @@ extension WorkspaceStore {
                     }
                 })
                 let stream = try child.start(executable: executable, invocation: invocation, status: capture)
-                // Record the new process now, so a crash before the first event still finds it.
-                self.recordLinks()
+                // Save the session and record its new process now (`save` writes both), so a
+                // crash before the first event still finds a new session and its CLI.
+                self.save()
                 for try await data in stream {
                     guard !Task.isCancelled, self.liveTokens[id] == token else { return }
                     for event in try decoder.append(data) { self.applyLifecycle(event, to: id) }
