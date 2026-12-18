@@ -113,6 +113,8 @@ final class WorkspaceStore {
     /// without overwriting a message from the JSON contract.
     @ObservationIgnored var statusMessages: [UUID: String] = [:]
     @ObservationIgnored var linkStallDelay: Duration = .seconds(20)
+    /// Running CDP browsers, or nil when the CLI can't say. Tests stand in for the CLI.
+    @ObservationIgnored var listBrowsers: @MainActor (String) async -> [CLIBrowserEndpoint]? = { try? await CLIClient.browserEndpoints(at: $0) }
     let isDemo: Bool
     private var storageKey: String { isDemo ? Self.legacyStorageKey : "sliccy.sessions.v1" }
     private static let legacyStorageKey = "sliccy.demo.sessions.v1"

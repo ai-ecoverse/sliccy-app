@@ -135,6 +135,10 @@ the older internal prototype adapters, now removed from the user-facing flow.
 
 Local sessions report the CLI's live capabilities and network policy. Access changes
 reconnect the owned CLI after its previous process exits, keeping the selected browser open.
+Linking a session whose browser is still open in its profile (after Disconnect, an access
+change, a quit or an update) attaches to that browser by its `slicc browsers --json` id,
+instead of launching the profile again, which the CLI refuses while it is in use. The CLI
+attaches to six's profile by itself.
 Browser control off disconnects the whole local link. Network relay off denies
 IPv4, IPv6 and the CLI's explicit LAN/loopback allow ranges, and disables its
 kernel listener; it does not firewall Chrome or commands run through shell access.

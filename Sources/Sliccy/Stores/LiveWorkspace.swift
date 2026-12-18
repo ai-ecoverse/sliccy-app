@@ -120,6 +120,14 @@ extension WorkspaceStore {
                         $0.liveFeed?.state = .unsupported
                     }
                 }
+                // A browser that stayed open in this profile (after Disconnect, a quit or an
+                // update) is attached to; launching the profile again would find it in use.
+                // Six's profile is attached to by the CLI itself.
+                var attach: String?
+                if let profile, !CLIInvocation.usesSixHome(profile), capabilities.commands["browsers"]?.json == "document" {
+                    attach = await self.listBrowsers(executable)?.first { $0.hosts(profile: profile) }?.attachID
+                    guard !Task.isCancelled, self.liveTokens[id] == token else { return }
+                }
                 let child = CLIProcess()
                 self.liveProcesses[id] = child
                 self.liveExecutables[id] = executable
@@ -131,7 +139,7 @@ extension WorkspaceStore {
                     self.offeredFolders[id] = folders
                     self.skippedFolders[id] = nil
                     invocation = .localBrowser(profile: profile, browser: self.session(id)?.localBrowserChoice ?? .chrome, access: access,
-                                               folders: folders, offerCredentials: self.credentialOffers.contains(id))
+                                               folders: folders, offerCredentials: self.credentialOffers.contains(id), attach: attach)
                 } else if let join {
                     invocation = .follow(join: join, offerCredentials: self.credentialOffers.contains(id))
                 } else { return }

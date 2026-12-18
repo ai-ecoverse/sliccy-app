@@ -60,13 +60,16 @@ struct CLIInvocation: Sendable {
     static func usesSixHome(_ profile: String) -> Bool { profile == "six" || profile.hasPrefix("six:") }
 
     /// `folders` are the grants to offer, already checked (`LocalAccessOptions.offeredFolders`).
+    /// `attach` is the `slicc browsers` id of a browser already running in `profile`
+    /// (`CLIBrowserEndpoint.attachID`). Launching that profile again would fail with
+    /// "profile is in use", so the CLI attaches to it instead.
     static func localBrowser(profile: String, browser: LocalBrowserChoice = .chrome, access: LocalAccessOptions = .init(),
-                             folders: [FolderGrant] = [], offerCredentials: Bool = false) -> Self {
+                             folders: [FolderGrant] = [], offerCredentials: Bool = false, attach: String? = nil) -> Self {
         // In six's profile the CLI picks its own page and only adopts tabs on its app
         // routes; an explicit --page would make it accept any tab on the origin.
         // --origin keeps the accepted origin explicit without changing the page.
         let page = usesSixHome(profile) ? ["--origin", localOrigin] : ["--page", localPage]
-        var arguments = ["--browser", browser.rawValue, "--profile", profile] + page +
+        var arguments = ["--browser", attach ?? browser.rawValue, "--profile", profile] + page +
                         ["--json", "--keep-browsers", "--no-fallback"]
         if !offerCredentials { arguments.append("--no-jerk") }
         if !access.network {
@@ -347,4 +350,50 @@ struct CLIClient {
         guard capabilities.supportsRemoteWorkspace else { throw CLIError.incompatible }
         return capabilities
     }
+
+    /// The running CDP browsers `slicc browsers --json` finds, without launching any.
+    static func browserEndpoints(at path: String) async throws -> [CLIBrowserEndpoint] {
+        let child = CLIProcess()
+        defer { child.terminate() }
+        let stream = try child.start(executable: path, invocation: .init(arguments: ["browsers", "--json"]), deadline: .seconds(10))
+        var data = Data()
+        for try await chunk in stream {
+            data.append(chunk)
+            guard data.count < 4 * 1024 * 1024 else { throw CLIError.oversized }
+        }
+        return try JSONDecoder().decode(CLIBrowserList.self, from: data).entries.compactMap { entry in
+            entry.endpoint.map { var endpoint = $0; endpoint.id = entry.id; return endpoint }
+        }
+    }
+}
+
+/// One running CDP browser in `slicc browsers --json`. Only the fields that tell which
+/// SLICC profile the browser runs in are read.
+struct CLIBrowserEndpoint: Decodable, Equatable, Sendable {
+    /// The entry's id, for `--browser`; set from the enclosing entry.
+    var id: String?
+    var cdp: String?
+    var userDataDir: String?
+    /// The browser runs in SLICC six's own profile (`--profile six`).
+    var six: Bool?
+
+    /// Whether this browser is the one a local launch with `profile` would attach to.
+    func hosts(profile: String) -> Bool {
+        if CLIInvocation.usesSixHome(profile) { return six == true }
+        guard six != true, let userDataDir else { return false }
+        return URL(fileURLWithPath: userDataDir).lastPathComponent == profile
+    }
+
+    /// The id to pass as `--browser` to attach to this running browser: a `cdp:` endpoint id
+    /// of plain host and port characters, so it can never read as a flag.
+    var attachID: String? {
+        guard let id, id.range(of: "^cdp:[A-Za-z0-9.\\[\\]:-]{1,256}$", options: .regularExpression) != nil else { return nil }
+        return id
+    }
+}
+
+struct CLIBrowserList: Decodable, Sendable {
+    struct Entry: Decodable, Sendable { var id: String?; var endpoint: CLIBrowserEndpoint? }
+    var schema: Int?
+    var entries: [Entry]
 }
