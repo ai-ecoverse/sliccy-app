@@ -74,7 +74,7 @@ extension WorkspaceStore {
         reconnect(id)
     }
 
-    func connectLive(_ id: UUID) {
+    func connectLive(_ id: UUID, capabilities known: CLICapabilities? = nil) {
         let profile = session(id)?.localBrowserProfile
         let join = joinCredentials[id]
         guard profile != nil || join != nil else { return }
@@ -107,7 +107,7 @@ extension WorkspaceStore {
                 self.retiringProcesses[id] = nil
                 if self.inheritedProcesses[id] == inherited { self.inheritedProcesses[id] = nil }
                 try Task.checkCancellation()
-                let capabilities = try await CLIClient.capabilities(at: executable)
+                let capabilities = if let known { known } else { try await CLIClient.capabilities(at: executable) }
                 guard !Task.isCancelled, self.liveTokens[id] == token else { return }
                 if profile != nil, !capabilities.supportsLocalBrowser { throw CLIError.incompatible }
                 self.cliVersion = capabilities.version

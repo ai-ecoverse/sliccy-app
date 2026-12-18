@@ -233,12 +233,12 @@ final class WorkspaceStore {
         showNewSession = true
     }
 
-    func reconnect(_ id: UUID) {
+    func reconnect(_ id: UUID, capabilities: CLICapabilities? = nil) {
         guard !reconfiguring.contains(id), let session = session(id), session.connection == .disconnected else { return }
         if session.isLive {
             if session.localBrowserProfile == nil && joinCredentials[id] == nil { restoreSavedJoins() }
             guard session.localBrowserProfile != nil || joinCredentials[id] != nil else { credentialSession = id; return }
-            connectLive(id)
+            connectLive(id, capabilities: capabilities)
             return
         }
         guard isDemo else { return }

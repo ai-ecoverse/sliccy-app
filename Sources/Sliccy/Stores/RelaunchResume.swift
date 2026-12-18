@@ -158,7 +158,11 @@ extension WorkspaceStore {
                 for process in link.processes where system.isOrphan(process) { _ = system.signal(process.pid, SIGTERM) }
                 await Self.waitForExit(link.processes, system: system, for: detachWait)
                 var open: [CLIBrowserEndpoint]?
-                if link.local, !Task.isCancelled, let self { open = await self.listBrowsers(executable, nil) }
+                var capabilities: CLICapabilities?
+                if link.local, !Task.isCancelled, let self {
+                    capabilities = try? await CLIClient.capabilities(at: executable)
+                    open = await self.listBrowsers(executable, capabilities)
+                }
                 // Disconnect cancels this task and clears `reconfiguring`.
                 guard let self, !Task.isCancelled, self.reconfiguring.contains(link.id) else { return }
                 self.configurationTasks[link.id] = nil
@@ -182,7 +186,7 @@ extension WorkspaceStore {
                 }
                 self.update(link.id) { $0.connection = .disconnected; $0.connectionMessage = nil }
                 self.relaunching.insert(link.id)
-                self.reconnect(link.id)
+                self.reconnect(link.id, capabilities: self.cliExecutable == executable ? capabilities : nil)
             }
             configurationTasks[link.id] = task
             tasks.append(task)
