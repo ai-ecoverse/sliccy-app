@@ -86,9 +86,11 @@ extension WorkspaceStore {
         clearLinkWait(id)
         cliStatus[id] = nil
         linkWaitSupported.remove(id)
+        relaunchFailed.remove(id)
         update(id) { $0.connection = .connecting; $0.connectionMessage = nil }
         connections[id] = Task { [weak self] in
             guard let self else { return }
+            var failure: String?
             do {
                 let deadline = ContinuousClock.now.advanced(by: .seconds(8))
                 while self.retiringProcesses[id]?.runningPID != nil, ContinuousClock.now < deadline {
@@ -153,6 +155,8 @@ extension WorkspaceStore {
                     }
                 })
                 let stream = try child.start(executable: executable, invocation: invocation, status: capture)
+                // Record the new process now, so a crash before the first event still finds it.
+                self.recordLinks()
                 for try await data in stream {
                     guard !Task.isCancelled, self.liveTokens[id] == token else { return }
                     for event in try decoder.append(data) { self.applyLifecycle(event, to: id) }
@@ -167,8 +171,10 @@ extension WorkspaceStore {
                 if let status = self.cliStatus[id]?.last { message += " Last CLI status: " + Self.sentence(status) }
                 self.update(id) { $0.connectionMessage = message }
                 self.notice(message, id: id)
+                failure = message
             }
             guard self.liveTokens[id] == token else { return }
+            self.finishRelaunch(id, linked: false, reason: failure)
             self.liveProcesses.removeValue(forKey: id)?.terminate()
             self.connections[id] = nil
             self.clearLiveConnection(id)
@@ -223,6 +229,7 @@ extension WorkspaceStore {
                 $0.access = resources?.access ?? .init(browser: nil, network: false)
             }
             notice("Connected to SLICC. Access shows the resources reported by the CLI.", id: id)
+            finishRelaunch(id, linked: true)
             if !local { rememberJoin(id) }
             // Launcher UI does not subscribe to agent transcripts.
             refreshCredentials(id)
@@ -271,6 +278,8 @@ extension WorkspaceStore {
     func disconnectLive(_ id: UUID) {
         configurationTasks.removeValue(forKey: id)?.cancel()
         reconfiguring.remove(id)
+        inheritedProcesses[id] = nil
+        relaunching.remove(id)
         credentialOffers.remove(id)
         leaseSupported.remove(id)
         liveTokens[id] = nil
@@ -402,6 +411,10 @@ extension WorkspaceStore {
     func shutdown() {
         // This Mac's record stays in iCloud, as the tabs stay open in its browsers.
         stopSharedTabs()
+        // The next launch links these again (`RelaunchLinks`); detaching them below is not
+        // the person disconnecting, so it must not change the record.
+        recordLinks()
+        stopping = true
         for session in sessions where session.isLive { disconnectLive(session.id) }
         save()
     }

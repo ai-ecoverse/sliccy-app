@@ -113,8 +113,19 @@ final class WorkspaceStore {
     /// without overwriting a message from the JSON contract.
     @ObservationIgnored var statusMessages: [UUID: String] = [:]
     @ObservationIgnored var linkStallDelay: Duration = .seconds(20)
+    /// The links that were live when Sliccy last stopped, until `resumeAfterRelaunch` reads them.
+    @ObservationIgnored var pendingRelaunch: RelaunchLinks?
+    /// Processes of the previous launch a resuming session waits for, kept in the record.
+    @ObservationIgnored var inheritedProcesses: [UUID: [CLIProcessIdentity]] = [:]
+    /// Sessions the relaunch linked again that have not reached SLICC yet.
+    @ObservationIgnored var relaunching: Set<UUID> = []
+    /// Sessions that were live before the relaunch and couldn't be linked again.
+    var relaunchFailed: Set<UUID> = []
+    @ObservationIgnored var relaunchSystem = RelaunchSystem()
     /// Running CDP browsers, or nil when the CLI can't say. Tests stand in for the CLI.
     @ObservationIgnored var listBrowsers: @MainActor (String) async -> [CLIBrowserEndpoint]? = { try? await CLIClient.browserEndpoints(at: $0) }
+    /// Set by `shutdown`, so detaching the links doesn't erase the record of them.
+    @ObservationIgnored var stopping = false
     let isDemo: Bool
     private var storageKey: String { isDemo ? Self.legacyStorageKey : "sliccy.sessions.v1" }
     private static let legacyStorageKey = "sliccy.demo.sessions.v1"
@@ -158,6 +169,7 @@ final class WorkspaceStore {
                 return restored
             }
         } else { sessions = preview ? DemoData.sessions() : [] }
+        pendingRelaunch = preview ? nil : Self.loadRelaunchLinks(defaults)
         restoreSavedJoins()
         // A session's URL may reach iCloud after launch, from another device.
         joinSync?.onExternalChange = { [weak self] in self?.restoreSavedJoins() }
@@ -176,6 +188,7 @@ final class WorkspaceStore {
         let saved = isDemo ? sessions : sessions.filter(\.isLive)
         guard let data = try? JSONEncoder().encode(saved) else { return }
         defaults?.set(data, forKey: storageKey)
+        recordLinks()
     }
 
     @discardableResult
@@ -345,6 +358,7 @@ final class WorkspaceStore {
 
     func remove(_ id: UUID) {
         if session(id)?.isLive == true { disconnectLive(id); forgetJoin(id); joinCredentials[id] = nil }
+        relaunchFailed.remove(id)
         cancelStream(id)
         connections[id]?.cancel()
         connections[id] = nil

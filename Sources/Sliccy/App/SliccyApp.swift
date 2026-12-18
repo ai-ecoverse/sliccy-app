@@ -24,6 +24,8 @@ struct SliccyApp: App {
                     _ = store.approvalNotifier
                     updater.willRelaunch = { store.prepareUpdateRelaunch() }
                     store.resumeAfterUpdate()
+                    // Then every other link that was live when Sliccy last stopped (quit or crash).
+                    store.resumeAfterRelaunch()
                     store.startSharedTabs()
                     // Only a launch by Sliccstart carries the argument; the store acts on it once.
                     if SliccstartHandoff.requested() { store.handOffFromSliccstart() }

@@ -13,7 +13,8 @@ struct SessionDetailView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(session.name).font(.title2).fontWeight(.semibold)
                     HStack(spacing: 6) {
-                        StatusLabel(state: session.connection, waiting: store.linkWaiting.contains(session.id))
+                        StatusLabel(state: session.connection, waiting: store.linkWaiting.contains(session.id),
+                                    failed: store.relaunchFailed.contains(session.id))
                         Text("·")
                         Text(session.access.browser ?? session.kind.rawValue)
                     }.font(.caption).foregroundStyle(.secondary)
@@ -54,11 +55,18 @@ struct SessionDetailView: View {
 struct StatusLabel: View {
     let state: ConnectionState
     var waiting = false
+    /// Live before Sliccy restarted, and not linked again.
+    var failed = false
     var body: some View {
         // A stalled local link is still connecting; say so instead of spinning silently.
-        Label(waiting && state != .connected ? "Waiting for SLICC" : state.title,
-              systemImage: waiting && state != .connected ? "exclamationmark.triangle" : state.symbol)
-            .foregroundStyle(state == .connected ? Color.green : Color.secondary)
-            .labelStyle(.titleAndIcon)
+        if failed && state == .disconnected {
+            Label(ConnectionState.couldNotReconnect, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(Color.secondary).labelStyle(.titleAndIcon)
+        } else {
+            Label(waiting && state != .connected ? "Waiting for SLICC" : state.title,
+                  systemImage: waiting && state != .connected ? "exclamationmark.triangle" : state.symbol)
+                .foregroundStyle(state == .connected ? Color.green : Color.secondary)
+                .labelStyle(.titleAndIcon)
+        }
     }
 }

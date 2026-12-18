@@ -21,6 +21,8 @@ extension WorkspaceStore {
             do {
                 var decoder = NDJSONDecoder()
                 let stream = try child.start(executable: executable, invocation: .watch(join: join, since: cursor))
+                // A relaunch after a crash detaches this process too (`RelaunchLinks`).
+                self.recordLinks()
                 for try await data in stream {
                     guard !Task.isCancelled, self.watchTokens[id] == token else { return }
                     for event in try decoder.append(data) { self.applyWatch(event, to: id, initialReplay: &replay) }

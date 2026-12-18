@@ -6,9 +6,10 @@ import Foundation
 /// This mirrors the CLI's dashboard update (`u`, `SLICC_RESUME`): the old process
 /// detaches with `--keep-browsers`, so Chrome and its SLICC tab stay open. The new
 /// process links the same sessions again with the same settings. The record is read
-/// once and only by a different build than the one that wrote it, so an ordinary
-/// quit, or an update that did not install, resumes nothing. It grants nothing the
-/// user had not already turned on. The record holds no join URL: a remote session
+/// once and only by a different build than the one that wrote it. An ordinary quit,
+/// or an update that did not install, resumes through `RelaunchLinks` instead, which
+/// does not carry credential offering. It grants nothing the user had not already
+/// turned on. The record holds no join URL: a remote session
 /// resumes only with the join URL it saved in the keychain after it last linked
 /// (`SavedJoins`).
 struct UpdateResume: Codable, Equatable, Sendable {

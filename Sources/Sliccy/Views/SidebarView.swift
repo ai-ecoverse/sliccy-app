@@ -28,7 +28,7 @@ struct SidebarView: View {
                                 Text(session.name).lineLimit(1)
                                 if session.isFavorite { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Favorite") }
                             }
-                            Text(session.isLive ? "\(session.device) · \(session.connection.title)" : session.runningAgentCount.map { "\($0) running · \(session.device)" } ?? session.device)
+                            Text(session.isLive ? "\(session.device) · \(store.statusTitle(session))" : session.runningAgentCount.map { "\($0) running · \(session.device)" } ?? session.device)
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     } icon: {

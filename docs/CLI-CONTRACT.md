@@ -104,14 +104,27 @@ in the login keychain, and on signed iCloud builds in iCloud key-value storage i
 slicc's `RecentJoinStore` format (see the README). Reconnecting after relaunch
 uses it; a session without one requests the join URL again. The CLI itself maintains its own
 pairing/device state according to its contract. Session activity and drafts are
-saved locally. Every live session restores disconnected; no implicit reconnect,
-except after an in-app update relaunch. That case follows the CLI's dashboard
-update (`SLICC_RESUME`): the old app detaches local links with `--keep-browsers`
-and records only session IDs, credential-offer state and the old CLI PIDs (never a
-join URL) with the old build number. The new app consumes the record once. It
-ignores a record from its own build or one older than 10 minutes. It waits for the old
-PIDs as an access change does. If they exited, it links those sessions again: local
-ones, and remote ones with a saved join URL. See `UpdateResume`.
+saved locally. Every live session restores disconnected, then the sessions that
+were live when the app last stopped link again (`RelaunchLinks`). The app keeps the
+session IDs of links that are linked, linking or reconnecting, with the PID and start
+time of each session's CLI children (never a join URL), on every save and once more at
+quit before it detaches them. Disconnect, browser access off, or a link that ends on
+its own drops a session from it. The next launch reads it once and waits for the old
+processes as an access change does; after a 2 s grace it sends SIGTERM to one still
+running only if PID and start time match and its parent is launchd (the previous app
+is gone). Local links use `--keep-browsers`, so this keeps the browser. A local
+session links again only if `slicc browsers --json` lists a CDP endpoint in its
+profile (`six: true` for `--profile six`, else the `userDataDir` named after the
+profile); if the CLI can't list browsers, it links anyway. A remote session needs its
+saved join URL. Anything else is shown as “Couldn't reconnect” with the reason. The
+in-app update relaunch also carries credential-offer state. It follows the CLI's
+dashboard update (`SLICC_RESUME`): the old app detaches local links with
+`--keep-browsers` and records only session IDs, credential-offer state and the old
+CLI PIDs (never a join URL) with the old build number. The new app consumes the
+record once, before the relaunch record. It ignores a record from its own build or
+one older than 10 minutes. It waits for the old PIDs as an access change does. If
+they exited, it links those sessions again: local ones, and remote ones with a saved
+join URL. See `UpdateResume`.
 
 The subprocess adapter drains stdout off the main thread, limits buffers, accepts
 arbitrary UTF-8 boundaries, and reports nonzero exits. The local-browser and follow
