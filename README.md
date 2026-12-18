@@ -104,7 +104,8 @@ with newer CLI releases. Updating it is separate from getting this local build r
   and Apple Vision Pro through its iCloud container (`iCloud.ai.sliccy.browser`, zone
   `SliccyTabs`). Only the tabs an instance's Browser tabs section lists are shared,
   with the full addresses the browser reports. Sliccy Browser's tabs appear in the
-  sidebar, and a tab can be sent either way. Settings → General → Tabs turns sharing
+  sidebar, and a tab can be sent either way. A tab sent just before tab sharing is
+  reset may not arrive, so send it again. Settings → General → Tabs turns sharing
   off. See [tab sharing](docs/TAB-SYNC.md).
 - Closing the window keeps the menu-bar app running. Quitting disconnects live
   links and leaves the browser open. Simulated screen sharing never resumes.
