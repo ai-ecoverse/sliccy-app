@@ -86,16 +86,26 @@ extension WorkspaceStore {
         clearLinkWait(id)
         cliStatus[id] = nil
         linkWaitSupported.remove(id)
+        relaunchFailed.remove(id)
         update(id) { $0.connection = .connecting; $0.connectionMessage = nil }
         connections[id] = Task { [weak self] in
             guard let self else { return }
+            var failure: String?
             do {
+                // Never overlap the previous CLI: this launch's, or one a relaunch inherited
+                // and Disconnect stopped waiting for.
+                let inherited = self.inheritedProcesses[id] ?? []
+                let system = self.relaunchSystem
+                let previousRunning = { @MainActor in
+                    self.retiringProcesses[id]?.runningPID != nil || inherited.contains(where: system.isRunning)
+                }
                 let deadline = ContinuousClock.now.advanced(by: .seconds(8))
-                while self.retiringProcesses[id]?.runningPID != nil, ContinuousClock.now < deadline {
+                while previousRunning(), ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(50))
                 }
-                guard self.retiringProcesses[id]?.runningPID == nil else { throw CLIControlError.timeout }
+                guard !previousRunning() else { throw CLIControlError.timeout }
                 self.retiringProcesses[id] = nil
+                if self.inheritedProcesses[id] == inherited { self.inheritedProcesses[id] = nil }
                 try Task.checkCancellation()
                 let capabilities = try await CLIClient.capabilities(at: executable)
                 guard !Task.isCancelled, self.liveTokens[id] == token else { return }
@@ -120,6 +130,14 @@ extension WorkspaceStore {
                         $0.liveFeed?.state = .unsupported
                     }
                 }
+                // A browser that stayed open in this profile (after Disconnect, a quit or an
+                // update) is attached to; launching the profile again would find it in use.
+                // Six's profile is attached to by the CLI itself.
+                var attach: String?
+                if let profile, !CLIInvocation.usesSixHome(profile) {
+                    attach = await self.listBrowsers(executable)?.first { $0.hosts(profile: profile) }?.attachID
+                    guard !Task.isCancelled, self.liveTokens[id] == token else { return }
+                }
                 let child = CLIProcess()
                 self.liveProcesses[id] = child
                 self.liveExecutables[id] = executable
@@ -131,7 +149,7 @@ extension WorkspaceStore {
                     self.offeredFolders[id] = folders
                     self.skippedFolders[id] = nil
                     invocation = .localBrowser(profile: profile, browser: self.session(id)?.localBrowserChoice ?? .chrome, access: access,
-                                               folders: folders, offerCredentials: self.credentialOffers.contains(id))
+                                               folders: folders, offerCredentials: self.credentialOffers.contains(id), attach: attach)
                 } else if let join {
                     invocation = .follow(join: join, offerCredentials: self.credentialOffers.contains(id))
                 } else { return }
@@ -145,6 +163,9 @@ extension WorkspaceStore {
                     }
                 })
                 let stream = try child.start(executable: executable, invocation: invocation, status: capture)
+                // Save the session and record its new process now (`save` writes both), so a
+                // crash before the first event still finds a new session and its CLI.
+                self.save()
                 for try await data in stream {
                     guard !Task.isCancelled, self.liveTokens[id] == token else { return }
                     for event in try decoder.append(data) { self.applyLifecycle(event, to: id) }
@@ -159,8 +180,10 @@ extension WorkspaceStore {
                 if let status = self.cliStatus[id]?.last { message += " Last CLI status: " + Self.sentence(status) }
                 self.update(id) { $0.connectionMessage = message }
                 self.notice(message, id: id)
+                failure = message
             }
             guard self.liveTokens[id] == token else { return }
+            self.finishRelaunch(id, linked: false, reason: failure)
             self.liveProcesses.removeValue(forKey: id)?.terminate()
             self.connections[id] = nil
             self.clearLiveConnection(id)
@@ -215,6 +238,7 @@ extension WorkspaceStore {
                 $0.access = resources?.access ?? .init(browser: nil, network: false)
             }
             notice("Connected to SLICC. Access shows the resources reported by the CLI.", id: id)
+            finishRelaunch(id, linked: true)
             if !local { rememberJoin(id) }
             // Launcher UI does not subscribe to agent transcripts.
             refreshCredentials(id)
@@ -263,6 +287,8 @@ extension WorkspaceStore {
     func disconnectLive(_ id: UUID) {
         configurationTasks.removeValue(forKey: id)?.cancel()
         reconfiguring.remove(id)
+        // Inherited processes stay known until they exit, so the next Connect waits for them.
+        relaunching.remove(id)
         credentialOffers.remove(id)
         leaseSupported.remove(id)
         liveTokens[id] = nil
@@ -394,6 +420,10 @@ extension WorkspaceStore {
     func shutdown() {
         // This Mac's record stays in iCloud, as the tabs stay open in its browsers.
         stopSharedTabs()
+        // The next launch links these again (`RelaunchLinks`); detaching them below is not
+        // the person disconnecting, so it must not change the record.
+        recordLinks()
+        stopping = true
         for session in sessions where session.isLive { disconnectLive(session.id) }
         save()
     }

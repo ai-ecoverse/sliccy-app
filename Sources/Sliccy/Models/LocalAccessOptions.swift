@@ -1,6 +1,6 @@
 import Foundation
 
-/// Requested settings, distinct from the live capability report. No automatic reconnect on launch.
+/// Requested settings, distinct from the live capability report. A relaunch reuses them (`RelaunchLinks`).
 struct LocalAccessOptions: Codable, Equatable, Sendable {
     var network = true
     var shell = false

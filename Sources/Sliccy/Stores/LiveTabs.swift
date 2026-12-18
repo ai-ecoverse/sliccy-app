@@ -183,6 +183,8 @@ extension WorkspaceStore {
             do {
                 var decoder = NDJSONDecoder()
                 let stream = try child.start(executable: executable, invocation: .cdp(join: join))
+                // A relaunch after a crash detaches this process too (`RelaunchLinks`).
+                self.recordLinks()
                 for try await chunk in stream {
                     guard !Task.isCancelled, self.tabBridgeTokens[id] == token else { return }
                     for event in try decoder.append(chunk) { self.applyBridge(event, to: id) }

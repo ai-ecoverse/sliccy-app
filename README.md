@@ -39,8 +39,9 @@ with newer CLI releases. Updating it is separate from getting this local build r
 
 ## Current behavior
 
-- Normal launches show saved real connections, initially disconnected, or an empty
-  connection screen. New Session joins an existing SLICC instance using its join URL.
+- Normal launches show saved real connections, or an empty connection screen. Those
+  that were linked when Sliccy stopped link again (see below); the rest start
+  disconnected. New Session joins an existing SLICC instance using its join URL.
   Sample sessions and their simulated controls are available only with `--preview`.
   Old demo data is preserved separately and no longer appears in the normal workspace.
 - Live agent/model and credential rows come from the connected runtime; missing
@@ -106,15 +107,28 @@ with newer CLI releases. Updating it is separate from getting this local build r
   sidebar, and a tab can be sent either way. Settings → General → Tabs turns sharing
   off. See [tab sharing](docs/TAB-SYNC.md).
 - Closing the window keeps the menu-bar app running. Quitting disconnects live
-  links and leaves the browser open. Live connections and simulated screen sharing
-  never resume automatically after a quit.
+  links and leaves the browser open. Simulated screen sharing never resumes.
+- Relaunching links again the sessions that were linked, linking or reconnecting
+  when Sliccy last stopped, whether it quit, crashed or was replaced by hand. Sliccy
+  keeps that list (session IDs and the PID and start time of each session's CLI
+  processes, never a join URL) in its preferences, rewritten as links change and once
+  more at quit. A session you disconnected, whose browser access you switched off, or
+  whose link ended on its own is not on it. At launch those sessions show as
+  connecting while the previous CLIs exit; a CLI a crash left running (same PID and
+  start time, now orphaned) is asked to detach with SIGTERM, which keeps its browser
+  open. A local session links again only if its browser is still open with its
+  profile, so a relaunch never opens a browser you closed; a remote one with the join
+  URL saved in the keychain. Credential offering is not resumed. A session that can't
+  link again stays disconnected as “Couldn't reconnect”, with the reason, and Connect
+  tries again; nothing asks for input at launch.
 - Updating in place keeps local browser links, as the CLI's dashboard update (`u`)
-  does. Right before Sparkle relaunches, Sliccy records the sessions that are linked
-  or linking and whether each one offered credentials. It then detaches them with
+  does, and also carries credential offering across. Right before Sparkle relaunches,
+  Sliccy records the sessions that are linked or linking and whether each one offered
+  credentials. It then detaches them with
   `--keep-browsers`, so Chrome and its SLICC tab stay open. The updated app reads the
-  record once. Only a build other than the one that wrote the record uses it, so an
-  update that didn't install resumes nothing. The app then shows those sessions as
-  connecting, where Disconnect cancels, and waits up to 8 s for the old CLI processes
+  record once. Only a build other than the one that wrote the record uses it; an
+  update that didn't install resumes like any relaunch, without credential offering.
+  The app then shows those sessions as connecting, where Disconnect cancels, and waits up to 8 s for the old CLI processes
   to exit. Then it links the same sessions again with their saved access settings.
   If an old process is still running at the deadline, the session stays disconnected
   with a message rather than running a second CLI. A record older than 10 minutes
@@ -135,6 +149,10 @@ the older internal prototype adapters, now removed from the user-facing flow.
 
 Local sessions report the CLI's live capabilities and network policy. Access changes
 reconnect the owned CLI after its previous process exits, keeping the selected browser open.
+Linking a session whose browser is still open in its profile (after Disconnect, an access
+change, a quit or an update) attaches to that browser by its `slicc browsers --json` id,
+instead of launching the profile again, which the CLI refuses while it is in use. The CLI
+attaches to six's profile by itself.
 Browser control off disconnects the whole local link. Network relay off denies
 IPv4, IPv6 and the CLI's explicit LAN/loopback allow ranges, and disables its
 kernel listener; it does not firewall Chrome or commands run through shell access.
