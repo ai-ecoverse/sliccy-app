@@ -65,7 +65,7 @@ struct LocalBrowserAttachTests {
         defer { store.shutdown() }
         store.cliExecutable = path
         var listed = 0
-        store.listBrowsers = { _ in listed += 1; return open }
+        store.listBrowsers = { _, _ in listed += 1; return open }
         let id = store.createLocalBrowser(name: "Work", profile: profile)
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while store.session(id)?.connection != .connected, ContinuousClock.now < deadline {
@@ -93,5 +93,34 @@ struct LocalBrowserAttachTests {
         let six = try await link(profile: "six", open: [open])
         #expect(Array(six.args.prefix(4)) == ["--browser", "chrome", "--profile", "six"])
         #expect(six.listed == 0)
+    }
+
+    @Test func aLocalConnectAsksForCapabilitiesOnce() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "sliccy-attach-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let capabilities = Bundle.module.resourceURL!.appending(path: "Fixtures/capabilities.json")
+        let linked = #"{"schema":1,"event":"linked","caps":["cdp"],"tab":"https://www.sliccy.ai/7/"}"#
+        let script = dir.appending(path: "slicc")
+        try """
+        #!/bin/sh
+        echo "$1" >> "\(dir.path)/calls"
+        if [ "$1" = capabilities ]; then cat '\(capabilities.path)'; exit 0; fi
+        if [ "$1" = browsers ]; then echo '{"schema":1,"entries":[]}'; exit 0; fi
+        printf '%s\\n' '\(linked)'
+        exec sleep 60
+        """.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let store = WorkspaceStore(defaults: nil)
+        defer { store.shutdown() }
+        store.cliExecutable = script.path
+        let id = store.createLocalBrowser(name: "Work", profile: "work")
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while store.session(id)?.connection != .connected, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(store.session(id)?.connection == .connected)
+        let calls = try String(contentsOf: dir.appending(path: "calls"), encoding: .utf8).split(separator: "\n")
+        #expect(calls == ["capabilities", "browsers", "--browser"])
     }
 }

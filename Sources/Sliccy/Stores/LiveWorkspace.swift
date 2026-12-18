@@ -135,7 +135,7 @@ extension WorkspaceStore {
                 // Six's profile is attached to by the CLI itself.
                 var attach: String?
                 if let profile, !CLIInvocation.usesSixHome(profile) {
-                    attach = await self.listBrowsers(executable)?.first { $0.hosts(profile: profile) }?.attachID
+                    attach = await self.listBrowsers(executable, capabilities)?.first { $0.hosts(profile: profile) }?.attachID
                     guard !Task.isCancelled, self.liveTokens[id] == token else { return }
                 }
                 let child = CLIProcess()
