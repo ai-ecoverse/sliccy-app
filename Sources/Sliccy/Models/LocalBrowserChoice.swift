@@ -29,8 +29,12 @@ enum LocalBrowserChoice: String, Codable, CaseIterable, Identifiable {
         name.range(of: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", options: .regularExpression) != nil && !name.contains("..")
     }
 
-    static func profiles(in directory: URL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/slicc/seven-profiles")) -> [String] {
+    /// Where the CLI keeps the SLICC profiles it launches browsers in (all but six's).
+    static var profilesDirectory: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/slicc/seven-profiles")
+    }
+
+    static func profiles(in directory: URL = profilesDirectory) -> [String] {
         let entries = (try? FileManager.default.contentsOfDirectory(at: directory,
             includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])) ?? []
         return entries.filter {

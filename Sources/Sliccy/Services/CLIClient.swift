@@ -377,11 +377,14 @@ struct CLIBrowserEndpoint: Decodable, Equatable, Sendable {
     /// The browser runs in SLICC six's own profile (`--profile six`).
     var six: Bool?
 
-    /// Whether this browser is the one a local launch with `profile` would attach to.
-    func hosts(profile: String) -> Bool {
+    /// Whether this browser is the one a local launch with `profile` would attach to: six's
+    /// own profile, or exactly the CLI's directory for `profile` under `root`. Another browser
+    /// whose directory merely has the same name is not.
+    func hosts(profile: String, root: URL = LocalBrowserChoice.profilesDirectory) -> Bool {
         if CLIInvocation.usesSixHome(profile) { return six == true }
-        guard six != true, let userDataDir else { return false }
-        return URL(fileURLWithPath: userDataDir).lastPathComponent == profile
+        guard six != true, let userDataDir, LocalBrowserChoice.validProfile(profile) else { return false }
+        return URL(fileURLWithPath: userDataDir).standardizedFileURL.path ==
+            root.appendingPathComponent(profile).standardizedFileURL.path
     }
 
     /// The id to pass as `--browser` to attach to this running browser: a `cdp:` endpoint id

@@ -125,7 +125,9 @@ extension WorkspaceStore {
         for link in record.links {
             guard let session = session(link.id), session.isLive, session.connection == .disconnected,
                   !reconfiguring.contains(link.id), link.local == (session.localBrowserProfile != nil) else { continue }
-            guard link.local || joinCredentials[link.id] != nil else {
+            // Without a saved join URL nothing can link again, but a CLI the previous launch
+            // left running is still detached first (the task below), then reported.
+            guard link.local || joinCredentials[link.id] != nil || !link.processes.isEmpty else {
                 couldNotReconnect(link.id, "this join URL wasn't saved. Connect to enter it again.")
                 continue
             }
