@@ -145,6 +145,21 @@ approved agent-inventory work and proposed credential/screen contracts. The
 [CLI contract](docs/CLI-CONTRACT.md) records released transport capabilities and
 the older internal prototype adapters, now removed from the user-facing flow.
 
+### Browser leases
+
+A local session can lend one tab of its browser to a job running elsewhere, limited
+to the sites and actions you approve. Pair the job's link first with
+`slicc lease pair --link <label> --peer <fingerprint>`. Then, in the session's **Browser leases** section, choose
+**Open lease-only link…**, enter that link's label and the job's tray join URL, and
+connect.
+
+Each request shows the job's full holder fingerprint, the sites it asks for, what it
+can do there (read, interact, run JavaScript, read storage) and for how long.
+Approve or deny it; closing the review grants nothing. A job can ask to add sites to
+a lease it holds, without extra time. Active leases are listed with their end time,
+and **Revoke now** ends one at once. Revoking stops further access but does not undo
+what the job already did. Older CLIs show **Browser leases unavailable**.
+
 ### Local browser controls
 
 Local sessions report the CLI's live capabilities and network policy. Access changes
