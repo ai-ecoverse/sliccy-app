@@ -158,7 +158,7 @@ extension WorkspaceStore {
                 for process in link.processes where system.isOrphan(process) { _ = system.signal(process.pid, SIGTERM) }
                 await Self.waitForExit(link.processes, system: system, for: detachWait)
                 var open: [CLIBrowserEndpoint]?
-                if link.local, !Task.isCancelled, let self { open = await self.listBrowsers(executable) }
+                if link.local, !Task.isCancelled, let self { open = await self.listBrowsers(executable, nil) }
                 // Disconnect cancels this task and clears `reconfiguring`.
                 guard let self, !Task.isCancelled, self.reconfiguring.contains(link.id) else { return }
                 self.configurationTasks[link.id] = nil

@@ -41,7 +41,7 @@ struct RelaunchResumeTests {
         let store = WorkspaceStore(defaults: defaults, joinVault: vault)
         store.relaunchSystem = system
         let endpoints = open.map { $0.map(endpoint) }
-        store.listBrowsers = { _ in endpoints }
+        store.listBrowsers = { _, _ in endpoints }
         return store
     }
 

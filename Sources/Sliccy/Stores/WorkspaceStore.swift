@@ -124,8 +124,9 @@ final class WorkspaceStore {
     @ObservationIgnored var relaunchSystem = RelaunchSystem()
     /// Running CDP browsers, or nil when the CLI can't say, including a CLI whose
     /// capabilities don't list `browsers --json`. Tests stand in for the CLI.
-    @ObservationIgnored var listBrowsers: @MainActor (String) async -> [CLIBrowserEndpoint]? = { path in
-        guard (try? await CLIClient.capabilities(at: path))?.commands["browsers"]?.json == "document" else { return nil }
+    @ObservationIgnored var listBrowsers: @MainActor (String, CLICapabilities?) async -> [CLIBrowserEndpoint]? = { path, known in
+        let capabilities = if let known { known } else { try? await CLIClient.capabilities(at: path) }
+        guard capabilities?.commands["browsers"]?.json == "document" else { return nil }
         return try? await CLIClient.browserEndpoints(at: path)
     }
     /// Set by `shutdown`, so detaching the links doesn't erase the record of them.
