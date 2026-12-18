@@ -6,14 +6,20 @@ import Testing
 struct LocalBrowserAttachTests {
     @Test func browserEndpointsMatchTheirProfile() throws {
         let six = CLIBrowserEndpoint(cdp: "http://127.0.0.1:9222", userDataDir: "/tmp/Slicc/profiles/browser-coding-agent-chrome", six: true)
-        let work = CLIBrowserEndpoint(cdp: "http://127.0.0.1:9223", userDataDir: "/tmp/slicc/seven-profiles/work")
+        let root = URL(fileURLWithPath: "/Users/someone/Library/Application Support/slicc/seven-profiles")
+        let work = CLIBrowserEndpoint(cdp: "http://127.0.0.1:9223", userDataDir: root.appendingPathComponent("work").path)
         #expect(six.hosts(profile: "six"))
         #expect(six.hosts(profile: "six:9333"))
         #expect(!six.hosts(profile: "browser-coding-agent-chrome"))
-        #expect(work.hosts(profile: "work"))
-        #expect(!work.hosts(profile: "six"))
-        #expect(!work.hosts(profile: "Work"))
-        #expect(!CLIBrowserEndpoint(cdp: "http://127.0.0.1:9", userDataDir: nil).hosts(profile: "work"))
+        #expect(work.hosts(profile: "work", root: root))
+        #expect(CLIBrowserEndpoint(userDataDir: root.path + "/./work/").hosts(profile: "work", root: root))
+        #expect(!work.hosts(profile: "six", root: root))
+        #expect(!work.hosts(profile: "Work", root: root))
+        #expect(!work.hosts(profile: "../work", root: root))
+        // Another browser whose directory only has the same name is not the session's.
+        #expect(!CLIBrowserEndpoint(userDataDir: "/tmp/work").hosts(profile: "work", root: root))
+        #expect(!CLIBrowserEndpoint(userDataDir: root.path + "/elsewhere/work").hosts(profile: "work", root: root))
+        #expect(!CLIBrowserEndpoint(cdp: "http://127.0.0.1:9", userDataDir: nil).hosts(profile: "work", root: root))
 
         let json = #"{"schema":1,"entries":[{"kind":"installed","installed":{"id":"chrome"}},{"id":"cdp:127.0.0.1:9","kind":"endpoint","endpoint":{"cdp":"http://127.0.0.1:9","six":true,"sevenOpen":true}}]}"#
         let list = try JSONDecoder().decode(CLIBrowserList.self, from: Data(json.utf8))
@@ -45,7 +51,7 @@ struct LocalBrowserAttachTests {
         if [ "$1" = capabilities ]; then cat '\(capabilities.path)'; exit 0; fi
         printf '%s\\n' "$@" > "\(dir.path)/args"
         printf '%s\\n' '\(linked)'
-        exec sleep 30
+        exec sleep 8
         """.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         return (script.path, dir)
@@ -70,7 +76,8 @@ struct LocalBrowserAttachTests {
     }
 
     @Test func aProfileWhoseBrowserStayedOpenIsAttachedTo() async throws {
-        let open = CLIBrowserEndpoint(id: "cdp:127.0.0.1:9223", cdp: "http://127.0.0.1:9223", userDataDir: "/tmp/slicc/seven-profiles/work")
+        let open = CLIBrowserEndpoint(id: "cdp:127.0.0.1:9223", cdp: "http://127.0.0.1:9223",
+                                      userDataDir: LocalBrowserChoice.profilesDirectory.appendingPathComponent("work").path)
         let attached = try await link(profile: "work", open: [open])
         #expect(Array(attached.args.prefix(4)) == ["--browser", "cdp:127.0.0.1:9223", "--profile", "work"])
         #expect(attached.args.contains("--keep-browsers"))

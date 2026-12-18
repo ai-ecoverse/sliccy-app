@@ -25,7 +25,7 @@ struct RelaunchResumeTests {
 
     private func endpoint(profile: String) -> CLIBrowserEndpoint {
         profile == "six" ? .init(cdp: "http://127.0.0.1:9222", userDataDir: "/tmp/Slicc/profiles/browser-coding-agent-chrome", six: true)
-                         : .init(cdp: "http://127.0.0.1:9223", userDataDir: "/tmp/slicc/seven-profiles/\(profile)")
+                         : .init(cdp: "http://127.0.0.1:9223", userDataDir: LocalBrowserChoice.profilesDirectory.appendingPathComponent(profile).path)
     }
 
     /// No processes left over.
@@ -146,6 +146,36 @@ struct RelaunchResumeTests {
         #expect(new.session(stuck.id)?.connectionMessage?.contains("has not exited") == true)
         #expect(new.statusTitle(try #require(new.session(stuck.id))) == "Couldn't reconnect")
         await settle(new, [linked.id])
+    }
+
+    @Test func aRemoteLinkWithoutASavedJoinURLStillDetachesItsOrphan() async throws {
+        let (defaults, domain) = try defaults()
+        defer { defaults.removePersistentDomain(forName: domain) }
+        // Crashed while a new remote session was linking: its join URL was never saved.
+        let linking = remote("Linking", .connecting)
+        let orphan = CLIProcessIdentity(pid: 4242, started: 1_000)
+        let seed = WorkspaceStore(defaults: defaults)
+        seed.sessions = [linking]
+        seed.save()
+        defaults.set(try JSONEncoder().encode(RelaunchLinks(written: Date(), links: [.init(id: linking.id, local: false, processes: [orphan])])),
+                     forKey: RelaunchLinks.key)
+        final class Signals: @unchecked Sendable { let lock = NSLock(); var sent: [Int32] = [] }
+        let signals = Signals()
+        let new = relaunched(defaults, open: nil)
+        var system = system
+        system.facts = { pid in signals.lock.withLock { signals.sent.isEmpty } ? .init(started: 1_000, parent: 1, uid: getuid()) : nil }
+        system.signal = { pid, _ in signals.lock.withLock { signals.sent.append(pid) }; return 0 }
+        new.relaunchSystem = system
+        let task = try #require(new.resumeAfterRelaunch(graceWait: .zero, detachWait: .seconds(2)))
+        // Its process stays in the record until it is gone.
+        #expect(WorkspaceStore.loadRelaunchLinks(defaults)?.links.flatMap(\.processes) == [orphan])
+        await task.value
+        #expect(signals.lock.withLock { signals.sent } == [4242])
+        #expect(new.credentialSession == nil)
+        #expect(new.liveTokens[linking.id] == nil)
+        #expect(new.relaunchFailed == [linking.id])
+        #expect(new.session(linking.id)?.connectionMessage?.contains("join URL wasn't saved") == true)
+        #expect(defaults.data(forKey: RelaunchLinks.key) == nil)
     }
 
     @Test func linksThePersonEndedAreNotResumed() throws {
@@ -313,7 +343,8 @@ struct RelaunchResumeTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let capabilities = Bundle.module.resourceURL!.appending(path: "Fixtures/capabilities.json")
         let linked = #"{"schema":1,"event":"linked","caps":["cdp"],"tab":"https://www.sliccy.ai/7/"}"#
-        let browsers = #"{"schema":1,"entries":[{"id":"cdp:127.0.0.1:9","kind":"endpoint","endpoint":{"cdp":"http://127.0.0.1:9","userDataDir":"/x/slicc/seven-profiles/work"}},{"id":"chrome","kind":"installed","installed":{"id":"chrome"}}]}"#
+        let profileDir = LocalBrowserChoice.profilesDirectory.appendingPathComponent("work").path
+        let browsers = #"{"schema":1,"entries":[{"id":"cdp:127.0.0.1:9","kind":"endpoint","endpoint":{"cdp":"http://127.0.0.1:9","userDataDir":"\#(profileDir)"}},{"id":"chrome","kind":"installed","installed":{"id":"chrome"}}]}"#
         let script = dir.appending(path: "slicc")
         try """
         #!/bin/sh
@@ -325,12 +356,14 @@ struct RelaunchResumeTests {
         fi
         echo "$2" >> "\(dir.path)/runs"
         printf '%s\\n' '\(linked)'
-        exec sleep 30
+        exec sleep 8
         """.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         defaults.set(script.path, forKey: "sliccy.cli.path")
 
         let first = WorkspaceStore(defaults: defaults)
+        // Stop every child even when an expectation below throws, so none outlives the test.
+        defer { first.shutdown() }
         let id = first.createLocalBrowser(name: "Work", profile: "work")
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while first.session(id)?.connection != .connected, ContinuousClock.now < deadline {
@@ -345,6 +378,7 @@ struct RelaunchResumeTests {
 
         // The default system: real process identities and the CLI's browser list.
         let second = WorkspaceStore(defaults: defaults)
+        defer { second.shutdown() }
         let task = try #require(second.resumeAfterRelaunch(graceWait: .seconds(2), detachWait: .seconds(5)))
         await task.value
         #expect(!RelaunchSystem().isRunning(try #require(recorded.links.first?.processes.first)))
@@ -358,10 +392,9 @@ struct RelaunchResumeTests {
         // The first run launched the profile; the relink attaches to the browser that stayed open.
         let runs = try String(contentsOf: dir.appending(path: "runs"), encoding: .utf8)
         #expect(runs.split(separator: "\n") == ["chrome", "cdp:127.0.0.1:9"])
-        second.shutdown()
     }
 
-    @Test func processIdentityRejectsAReusedPID() throws {
+    @Test func processIdentityRejectsAReusedPID() async throws {
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/bin/sleep")
         child.arguments = ["30"]
@@ -374,7 +407,9 @@ struct RelaunchResumeTests {
         #expect(!system.isOrphan(identity))
         #expect(!system.isRunning(.init(pid: identity.pid, started: identity.started + 1)))
         child.terminate()
-        child.waitUntilExit()
+        // Poll: waitUntilExit would block the main actor, and every test on it, until the child exits.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while system.isRunning(identity), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         #expect(!system.isRunning(identity))
         #expect(CLIProcessIdentity.current(-1) == nil)
     }
