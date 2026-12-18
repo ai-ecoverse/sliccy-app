@@ -229,7 +229,9 @@ final class CLIStatusBuffer: @unchecked Sendable {
     func waitUntilFinished(seconds: Double) { _ = finished.wait(timeout: .now() + seconds) }
 }
 
-/// Owns one child process. Pipe reads and writes run off the UI thread.
+/// Owns one child process. Pipe reads and writes run off the UI thread, on threads of
+/// their own: they block for the child's lifetime, and on Swift's shared pool (sized to
+/// the core count) a few long-lived links would starve every other task in the app.
 /// Only the JSON contract controls UI state. Human stderr is drained to /dev/null
 /// unless the caller asks for bounded status lines to display.
 @MainActor
@@ -237,8 +239,6 @@ final class CLIProcess {
     private let process = Process()
     private let output = Pipe()
     private let input = Pipe()
-    private var reader: Task<Void, Never>?
-    private var statusReader: Task<Void, Never>?
     /// Present when stderr is captured.
     private(set) var status: CLIStatusBuffer?
     private var timeout: Task<Void, Never>?
@@ -273,7 +273,7 @@ final class CLIProcess {
             try? errors.fileHandleForWriting.close()
             let handle = errors.fileHandleForReading
             // Always drain, so a blocked stderr write can never stall the child.
-            statusReader = Task.detached {
+            Self.detach("stderr") {
                 defer { try? handle.close(); buffer.finish() }
                 var lines = CLIStatusLines(redact: capture.redact)
                 while true {
@@ -289,11 +289,11 @@ final class CLIProcess {
         let process = process
         let data = invocation.input
         let stream = AsyncThrowingStream<Data, Error>(bufferingPolicy: .bufferingOldest(256)) { continuation in
-            Task.detached {
+            Self.detach("stdin") {
                 defer { try? writer.close() }
                 try? writer.write(contentsOf: data)
             }
-            reader = Task.detached {
+            Self.detach("stdout") {
                 defer { try? handle.close() }
                 do {
                     while true {
@@ -323,6 +323,13 @@ final class CLIProcess {
             }
         }
         return stream
+    }
+
+    /// Runs blocking pipe work on a thread of its own, never on the shared pool.
+    nonisolated private static func detach(_ name: String, _ body: @escaping @Sendable () -> Void) {
+        let thread = Thread(block: body)
+        thread.name = "ai.sliccy.cli." + name
+        thread.start()
     }
 
     func terminate() {
