@@ -38,7 +38,7 @@ jobs:
       - name: Validate Renovate configuration
         env:
           # renovate: datasource=npm depName=renovate
-          RENOVATE: '45.30.2'
+          RENOVATE: '45.30.6'
         run: npx --yes --package "renovate@$RENOVATE" -- renovate-config-validator --strict renovate.json
 
   test:
