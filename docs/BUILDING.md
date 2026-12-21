@@ -62,6 +62,9 @@ and push notifications, the script adds those entitlements too, so the app share
 tabs with Sliccy Browser ([TAB-SYNC.md](TAB-SYNC.md)). A profile without the
 container keeps the key-value entitlements alone. A profile that lists the container
 but lacks CloudKit, production or push fails the release.
+Every release also gets `com.apple.security.application-groups` =
+`S8LB56P782.ai.sliccy`, the group whose socket Sliccy Browser for Mac reaches Sliccy
+through ([BROWSER-LINK.md](BROWSER-LINK.md)); a team-prefixed group needs no profile.
 Proof builds and helpers never get these entitlements. The bundled CLI retains its upstream signature and
 bytes. The workflow notarizes and staples the app, verifies its signature and
 Gatekeeper assessment, and uploads only the app ZIP, SHA-256 checksum and public

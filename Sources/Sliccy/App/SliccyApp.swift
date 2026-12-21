@@ -6,6 +6,7 @@ struct SliccyApp: App {
     @StateObject private var updater = AppUpdater()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store = SliccyApp.makeStore()
+    @State private var browserLink = ProcessInfo.processInfo.arguments.contains("--preview") ? nil : BrowserLinkService.app()
 
     private static func makeStore() -> WorkspaceStore {
         let preview = ProcessInfo.processInfo.arguments.contains("--preview")
@@ -27,6 +28,7 @@ struct SliccyApp: App {
                     // Then every other link that was live when Sliccy last stopped (quit or crash).
                     store.resumeAfterRelaunch()
                     store.startSharedTabs()
+                    browserLink?.start()
                     // Only a launch by Sliccstart carries the argument; the store acts on it once.
                     if SliccstartHandoff.requested() { store.handOffFromSliccstart() }
                 }
@@ -46,7 +48,7 @@ struct SliccyApp: App {
                 }
             }
         }
-        Settings { SettingsView(store: store, updater: updater) }
+        Settings { SettingsView(store: store, updater: updater, browserLink: browserLink) }
         MenuBarExtra("Sliccy", systemImage: "circle.hexagongrid") {
             MenuBarView(store: store)
         }

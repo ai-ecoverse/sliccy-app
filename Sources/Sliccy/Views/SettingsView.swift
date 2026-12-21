@@ -4,6 +4,7 @@ import AppKit
 struct SettingsView: View {
     let store: WorkspaceStore
     @ObservedObject var updater: AppUpdater
+    var browserLink: BrowserLinkService?
     @State private var reset = false
     @State private var defaultBrowser = DefaultBrowserRegistration()
 
@@ -62,6 +63,20 @@ struct SettingsView: View {
                              : "The tabs Sliccy lists for your live instances, and no others, are shared through iCloud with Sliccy Browser on your iPhone and iPad, whose tabs appear in the sidebar. Turning this off removes this Mac’s tabs from iCloud.")
                             .font(.caption).foregroundStyle(.secondary)
                         if let status = store.sharedTabs?.status { Text(status).font(.caption) }
+                    }
+                }
+                if !store.isDemo {
+                    Section("Sliccy Browser") {
+                        Toggle("Let programs on this Mac control Sliccy Browser",
+                               isOn: Binding(get: { browserLink?.isOn ?? false }, set: { browserLink?.setOn($0) }))
+                            .disabled(browserLink == nil)
+                        Text(browserLink == nil
+                             ? "Connecting to Sliccy Browser on this Mac needs a signed release."
+                             : "Sliccy Browser connects to Sliccy, which offers its tabs, with your logins, to playwright-cli, curlwright and other programs on this Mac, as a Chrome with remote debugging does.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let browserLink {
+                            Text(browserLink.status).font(.caption).textSelection(.enabled)
+                        }
                     }
                 }
                 Section("Instance management") {
