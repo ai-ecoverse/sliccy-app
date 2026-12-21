@@ -213,6 +213,10 @@ In Settings → General, choose **Make Sliccy Default Browser…** and confirm w
 
 The setting is optional. Incoming links are queued only in memory while the browser connects; failures are shown rather than forwarded recursively through the OS default browser. Remote sessions are never destinations. Local files sent to Sliccy open in the same browser profile, regardless of file type or which app sent them. This includes sign-in forms from apps such as GlobalProtect. Sliccy passes the file URL to the browser without reading the file or changing Finder’s default app for it. Remote file URLs and URLs with embedded credentials remain unsupported. The app never changes the OS default without the explicit button and macOS confirmation.
 
+### Sliccy Browser for Mac
+
+When Sliccy Browser runs on this Mac with **Connect to Sliccy** on, Sliccy serves its tabs on a loopback DevTools endpoint, so `playwright-cli`, `curlwright` and other programs drive it as they would a Chrome with remote debugging. The browser opens no port itself; it reaches Sliccy through a socket in the app group the two apps share. Turn it off under **Settings → General → Sliccy Browser**. Release builds only. See [Sliccy Browser for Mac](docs/BROWSER-LINK.md).
+
 ### Development checks and AI review
 
 PRs keep the native macOS tests and add Claude/Codex source reviews adapted from

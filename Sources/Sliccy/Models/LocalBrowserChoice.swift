@@ -40,7 +40,9 @@ enum LocalBrowserChoice: String, Codable, CaseIterable, Identifiable {
         return entries.filter {
             let facts = try? $0.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
             return facts?.isDirectory == true && facts?.isSymbolicLink != true &&
-                validProfile($0.lastPathComponent) && $0.lastPathComponent != "six"
+                validProfile($0.lastPathComponent) && $0.lastPathComponent != "six" &&
+                // Where Sliccy Browser's endpoint is registered, which no Chrome runs in.
+                $0.lastPathComponent != BrowserLinkWire.profileName
         }.map(\.lastPathComponent).sorted()
     }
 }
