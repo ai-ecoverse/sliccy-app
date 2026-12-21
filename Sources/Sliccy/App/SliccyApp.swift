@@ -20,7 +20,7 @@ struct SliccyApp: App {
             ContentView(store: store)
                 .onAppear {
                     delegate.attachWebLinks({ store.incomingLinks.receive($0) }, overflow: { store.errorMessage = "Too many links arrived during startup. Open them in smaller groups." })
-                    delegate.shutdown = { store.incomingLinks.cancel(); store.shutdown() }
+                    delegate.shutdown = { [browserLink] in store.incomingLinks.cancel(); store.shutdown(); browserLink?.stop() }
                     // Set the notification delegate at launch, so answers to earlier approval notifications arrive.
                     _ = store.approvalNotifier
                     updater.willRelaunch = { store.prepareUpdateRelaunch() }

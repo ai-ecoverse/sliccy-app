@@ -51,7 +51,8 @@ Settings › General › Sliccy Browser closes the socket and the endpoint.
 
 The endpoint is registered as `DevToolsActivePort` in
 `~/Library/Application Support/slicc/seven-profiles/sliccy-browser/`, the port and the
-socket's path, only while a browser is connected. `slicc browsers` and playwright-cli
+socket's path, only while a browser is connected; Sliccy removes it when the browser
+goes or Sliccy quits, and a copy that finds the socket taken by another leaves it alone. `slicc browsers` and playwright-cli
 read it from there and check that the endpoint still answers for that path, so
 `playwright-cli tab-list` finds the browser with no `--cdp`. No Chrome runs in that
 folder, and Sliccy's profile menus leave it out.

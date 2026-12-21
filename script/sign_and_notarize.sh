@@ -76,13 +76,12 @@ fi
 # Releases share the app group S8LB56P782.ai.sliccy with Sliccy Browser for Mac, whose
 # socket there is how the browser reaches Sliccy (docs/BROWSER-LINK.md). A team-prefixed
 # group needs no provisioning profile under Developer ID. Proof builds never get it.
+# The helpers keep "$artifact_dir/entitlements.plist", which stays empty.
 if [[ "${SLICCY_RELEASE:-0}" == 1 ]]; then
-  if [[ "$app_entitlements" != "$artifact_dir/app-entitlements.plist" ]]; then
-    /usr/bin/ditto "$app_entitlements" "$artifact_dir/app-entitlements.plist"
-    app_entitlements="$artifact_dir/app-entitlements.plist"
-  fi
+  /usr/bin/ditto "$app_entitlements" "$artifact_dir/release-entitlements.plist"
   /usr/libexec/PlistBuddy -c 'Add :com.apple.security.application-groups array' \
-    -c 'Add :com.apple.security.application-groups:0 string S8LB56P782.ai.sliccy' "$app_entitlements"
+    -c 'Add :com.apple.security.application-groups:0 string S8LB56P782.ai.sliccy' "$artifact_dir/release-entitlements.plist"
+  app_entitlements="$artifact_dir/release-entitlements.plist"
 fi
 unset SLICCY_MAC_PROVISIONING_PROFILE_BASE64
 identity="Developer ID Application: Lars Trieloff ($APPLE_TEAM_ID)"

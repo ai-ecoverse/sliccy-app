@@ -174,6 +174,9 @@ final class BrowserLinkEndpoint {
     private let token: String
     private unowned let link: any BrowserLinkServing
     private var listener: NWListener?
+    /// The listener opening now, before it is ready.
+    private(set) var pending: NWListener?
+    private var starting: Task<UInt16, any Error>?
     private var clients: [ObjectIdentifier: BrowserLinkClient] = [:]
     private(set) var port: UInt16?
 
@@ -190,6 +193,14 @@ final class BrowserLinkEndpoint {
     /// Listens on a free loopback port, and answers it.
     func start() async throws -> UInt16 {
         if let port { return port }
+        if let starting { return try await starting.value }
+        let task = Task { try await open() }
+        starting = task
+        defer { starting = nil }
+        return try await task.value
+    }
+
+    private func open() async throws -> UInt16 {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         parameters.allowLocalEndpointReuse = false
@@ -197,6 +208,8 @@ final class BrowserLinkEndpoint {
         listener.newConnectionHandler = { [weak self] connection in
             Task { @MainActor in self?.accept(connection) }
         }
+        // Held before it is ready, so a stop meanwhile cancels it.
+        pending = listener
         let port: UInt16? = await withCheckedContinuation { continuation in
             let once = Once(continuation)
             listener.stateUpdateHandler = { [weak listener] state in
@@ -208,6 +221,12 @@ final class BrowserLinkEndpoint {
             }
             listener.start(queue: .main)
         }
+        // A stop while it opened cleared `pending`, and wins.
+        guard pending === listener else {
+            listener.cancel()
+            throw CancellationError()
+        }
+        pending = nil
         guard let port else {
             listener.cancel()
             throw NWError.posix(.EADDRNOTAVAIL)
@@ -218,6 +237,8 @@ final class BrowserLinkEndpoint {
     }
 
     func stop() {
+        pending?.cancel()
+        pending = nil
         listener?.cancel()
         listener = nil
         port = nil

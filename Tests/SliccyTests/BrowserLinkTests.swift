@@ -91,6 +91,29 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("sliccy-browser/DevToolsActivePort").path))
     }
 
+    /// Turning the link off while the port opens leaves no port listening.
+    @Test func stoppingWhileThePortOpensCancelsIt() async throws {
+        final class Link: BrowserLinkServing {
+            func versionDocument(socketURL: String) -> Data? { nil }
+            func listDocument() async -> Data? { nil }
+            func openChannel(_ client: BrowserLinkClient) -> Int? { nil }
+            func clientSent(_ text: String, on channel: Int) {}
+            func clientClosed(_ channel: Int) {}
+        }
+        let link = Link()
+        let endpoint = BrowserLinkEndpoint(link: link)
+        let starting = Task { try await endpoint.start() }
+        for _ in 0..<100 where endpoint.pending == nil { await Task.yield() }
+        try #require(endpoint.pending != nil)
+        endpoint.stop()
+        await #expect(throws: CancellationError.self) { try await starting.value }
+        #expect(endpoint.port == nil)
+        // It opens again once asked.
+        let port = try await endpoint.start()
+        #expect(endpoint.port == port)
+        endpoint.stop()
+    }
+
     private static func ownRequirement() throws -> String {
         var code: SecCode?
         var staticCode: SecStaticCode?

@@ -74,8 +74,6 @@ final class BrowserLinkService: BrowserLinkServing {
     func start() {
         guard isOn, listener == nil else { return }
         failure = nil
-        // A registration a Sliccy that quit left behind.
-        unregister()
         let listener = BrowserLinkListener(path: socketPath, requirement: browserRequirement) { [weak self] connection in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.connected(connection) } }
         }
@@ -89,6 +87,9 @@ final class BrowserLinkService: BrowserLinkServing {
             return
         }
         self.listener = listener
+        // A registration a Sliccy that quit left behind; only the copy that holds the
+        // socket may remove it, never one another copy refused.
+        unregister()
         DistributedNotificationCenter.default().postNotificationName(BrowserLinkWire.listeningNotification, object: nil,
                                                                      userInfo: nil, deliverImmediately: true)
     }
@@ -143,6 +144,8 @@ final class BrowserLinkService: BrowserLinkServing {
             guard hello != nil else { return }
             socketURL = endpoint.socketURL
             register(port: port)
+        } catch is CancellationError {
+            // The link was turned off while the port opened.
         } catch {
             failure = "Sliccy couldn’t open a port for Sliccy Browser."
         }

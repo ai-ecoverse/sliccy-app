@@ -103,6 +103,41 @@ class ICloudEntitlementTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/signing.yml').read_text()
         self.assertIn('SLICCY_MAC_PROVISIONING_PROFILE_BASE64: ${{ secrets.SLICCY_MAC_PROVISIONING_PROFILE_BASE64 }}', workflow)
 
+    def test_signing_adds_the_app_group_only_to_release_apps(self):
+        script = (ROOT / 'script/sign_and_notarize.sh').read_text()
+        block = script[script.index('# Releases share the app group'):script.index('unset SLICCY_MAC_PROVISIONING_PROFILE_BASE64')]
+        self.assertIn('if [[ "${SLICCY_RELEASE:-0}" == 1 ]]; then', block)
+        # The group is added to a copy, so the helpers' empty entitlements stay empty,
+        # and to whatever the app had, with or without the iCloud profile.
+        self.assertIn('/usr/bin/ditto "$app_entitlements" "$artifact_dir/release-entitlements.plist"', block)
+        self.assertIn('string S8LB56P782.ai.sliccy\' "$artifact_dir/release-entitlements.plist"', block)
+        self.assertEqual(script.count('S8LB56P782.ai.sliccy\''), 1)
+        self.assertIn('--identifier ai.sliccy.proof-helper --entitlements "$artifact_dir/entitlements.plist" "$helper"', script)
+        self.assertLess(script.index('# Releases share the app group'), script.index('--entitlements "$app_entitlements" "$signed_app"'))
+
+    def test_release_entitlements_gain_the_app_group_with_and_without_icloud(self):
+        block = (ROOT / 'script/sign_and_notarize.sh').read_text()
+        block = block[block.index('# Releases share the app group'):block.index('unset SLICCY_MAC_PROVISIONING_PROFILE_BASE64')]
+        for release, start, expected in [
+            ('1', {}, {'com.apple.security.application-groups': ['S8LB56P782.ai.sliccy']}),
+            ('1', {'com.apple.developer.ubiquity-kvstore-identifier': 'S8LB56P782.ai.sliccy.trays'},
+             {'com.apple.developer.ubiquity-kvstore-identifier': 'S8LB56P782.ai.sliccy.trays',
+              'com.apple.security.application-groups': ['S8LB56P782.ai.sliccy']}),
+            ('0', {}, {}),
+        ]:
+            with tempfile.TemporaryDirectory() as directory:
+                given = Path(directory) / 'app-entitlements.plist'
+                given.write_bytes(plistlib.dumps(start))
+                empty = Path(directory) / 'entitlements.plist'
+                empty.write_bytes(plistlib.dumps({}))
+                result = subprocess.run(
+                    ['/bin/bash', '-c', f'set -euo pipefail\n{block}\nprintf %s "$app_entitlements"'],
+                    env={'SLICCY_RELEASE': release, 'artifact_dir': directory, 'app_entitlements': str(given),
+                         'PATH': '/usr/bin:/bin'},
+                    capture_output=True, text=True, check=True)
+                self.assertEqual(plistlib.loads(Path(result.stdout).read_bytes()), expected or start)
+                self.assertEqual(plistlib.loads(empty.read_bytes()), {})
+
 
 if __name__ == '__main__':
     unittest.main()
