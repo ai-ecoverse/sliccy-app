@@ -12,9 +12,9 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # renovate: datasource=github-release-attachments depName=ai-ecoverse/slicc-cdp
-PLAYWRIGHT_CLI_ARM64='v2.17.6 74f98ccf46143cedf4be18c9d6f51815c18026e89ad38b95ab6393aec54802ea'
+PLAYWRIGHT_CLI_ARM64='v2.17.7 4be8255a568a6fa797a5b8860cc9bf859dfa6cf2c11b157d47175f7a8f8cf353'
 # renovate: datasource=github-release-attachments depName=ai-ecoverse/slicc-cdp
-PLAYWRIGHT_CLI_AMD64='v2.17.6 46b726fa2c2fbb8e3ed114a565539f752ba7e65efbdfdd219ad7ee590d0a2d6e'
+PLAYWRIGHT_CLI_AMD64='v2.17.7 825dff086633f1207332fd6b5e912f4c135c7695bddaf183844794ee79b5f40c'
 
 if [[ "${PLAYWRIGHT_CLI_ARM64%% *}" != "${PLAYWRIGHT_CLI_AMD64%% *}" ]]; then
   echo 'The arm64 and amd64 playwright-cli pins name different releases.' >&2; exit 1
