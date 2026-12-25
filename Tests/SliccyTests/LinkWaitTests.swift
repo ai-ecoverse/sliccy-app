@@ -20,11 +20,6 @@ struct LinkWaitTests {
 
     let attached = #"{"schema":1,"event":"attached","browser":"chrome","name":"Google Chrome","role":"seven","cdp":"http://127.0.0.1:55779"}"#
 
-    func waitUntil(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-        while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-    }
-
     @Test func statusLinesAreBoundedPrintableAndSplitAcrossReads() {
         var lines = CLIStatusLines()
         #expect(lines.append(Data("slicc: Chrome is slo".utf8)).isEmpty)
@@ -109,8 +104,9 @@ struct LinkWaitTests {
         store.applyStatus("Chrome is slow to answer", to: id)
         #expect(store.session(id)?.connectionMessage == "SLICC: Chrome is slow to answer")
         store.applyLifecycle(try event(attached), to: id)
+        let stall = try #require(store.linkWaitTasks[id])
         #expect(store.linkWaiting.isEmpty)
-        try await waitUntil { store.linkWaiting.contains(id) }
+        await stall.value
         #expect(store.linkWaiting.contains(id))
         let message = try #require(store.session(id)?.connectionMessage)
         #expect(message.contains("hasn't linked"))
@@ -134,10 +130,10 @@ struct LinkWaitTests {
 
     @Test func linkingBeforeTheDeadlineNeverReportsAStall() async throws {
         let (store, id) = localStore()
-        store.linkStallDelay = .milliseconds(100)
         store.applyLifecycle(try event(attached), to: id)
+        let stall = try #require(store.linkWaitTasks[id])
         store.applyLifecycle(try event(#"{"schema":1,"event":"linked"}"#), to: id)
-        try await Task.sleep(for: .milliseconds(250))
+        await stall.value
         #expect(!store.linkWaiting.contains(id))
         #expect(store.session(id)?.connectionMessage == nil)
     }
@@ -156,9 +152,10 @@ struct LinkWaitTests {
         let (store, id) = localStore()
         store.linkWaitSupported.insert(id)
         store.applyLifecycle(try event(attached), to: id)
+        let stall = try #require(store.linkWaitTasks[id])
         store.applyLifecycle(try event(#"{"schema":1,"event":"error","message":"seven refused the offer","retryable":true}"#), to: id)
         let contract = try #require(store.session(id)?.connectionMessage)
-        try await waitUntil { store.linkWaiting.contains(id) }
+        await stall.value
         // Stalled (label and notice), but the actionable error stays the message.
         #expect(store.linkWaiting.contains(id))
         #expect(store.session(id)?.connectionMessage == contract)
@@ -172,7 +169,8 @@ struct LinkWaitTests {
         let (store, id) = localStore()
         store.linkWaitSupported.insert(id)
         store.applyLifecycle(try event(attached), to: id)
-        try await waitUntil { store.linkWaiting.contains(id) }
+        let stall = try #require(store.linkWaitTasks[id])
+        await stall.value
         #expect(store.session(id)?.connectionMessage?.contains("hasn't linked") == true)
         store.applyLifecycle(try event(#"{"schema":1,"event":"error","message":"seven refused the offer","retryable":true}"#), to: id)
         let contract = try #require(store.session(id)?.connectionMessage)
@@ -190,8 +188,9 @@ struct LinkWaitTests {
         let (store, id) = localStore()
         store.linkWaitSupported.insert(id)
         store.applyLifecycle(try event(attached), to: id)
+        let stall = try #require(store.linkWaitTasks[id])
         store.applyLifecycle(try event(#"{"schema":1,"event":"waiting","reason":"no-seven-tab","candidates":0}"#), to: id)
-        try await waitUntil { store.linkWaiting.contains(id) }
+        await stall.value
         let message = try #require(store.session(id)?.connectionMessage)
         #expect(message.hasPrefix("Chrome is open but has no SLICC tab to link."))
         #expect(!message.contains("SLICC is open in"))
@@ -228,9 +227,10 @@ struct LinkWaitTests {
         let (store, id) = localStore()
         store.linkWaitSupported.insert(id)
         store.applyLifecycle(try event(waiting), to: id)
+        let stall = try #require(store.linkWaitTasks[id])
         #expect(store.linkWaitReasons[id] == "no SLICC tab is ready to link (2 SLICC tabs open)")
         #expect(store.session(id)?.connectionMessage == "SLICC: no SLICC tab is ready to link (2 SLICC tabs open).")
-        try await waitUntil { store.linkWaiting.contains(id) }
+        await stall.value
         #expect(store.session(id)?.connectionMessage?.hasSuffix("The CLI reports: no SLICC tab is ready to link (2 SLICC tabs open).") == true)
         store.applyLifecycle(try event(#"{"schema":1,"event":"waiting","reason":"x","message":"Two seven tabs; neither is ready"}"#), to: id)
         #expect(store.session(id)?.connectionMessage?.hasSuffix("The CLI reports: Two seven tabs; neither is ready.") == true)
@@ -245,8 +245,9 @@ struct LinkWaitTests {
     @Test func aSupersededLaunchNeverReportsAStall() async throws {
         let (store, id) = localStore()
         store.applyLifecycle(try event(attached), to: id)
+        let stall = try #require(store.linkWaitTasks[id])
         store.liveTokens[id] = UUID()
-        try await Task.sleep(for: .milliseconds(150))
+        await stall.value
         #expect(!store.linkWaiting.contains(id))
         #expect(store.session(id)?.connectionMessage == nil)
     }
