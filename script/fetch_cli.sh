@@ -11,9 +11,9 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # renovate: datasource=github-release-attachments depName=ai-ecoverse/slicc-cli
-SLICC_CLI_ARM64='v1.98.1 7c29ad01f72b49519cf5dd2c15047c71f7172f09ff477bee667f4c9c15ae211c'
+SLICC_CLI_ARM64='v1.98.2 ed1782ec4b54f7d5f64372f405f15edd2fa48ae5a110ad1a881bc058f38fb147'
 # renovate: datasource=github-release-attachments depName=ai-ecoverse/slicc-cli
-SLICC_CLI_AMD64='v1.98.1 aca8dcfdc36f7c553f46b0214bea3d602440b9fdeb349145b181a803ef66f2ea'
+SLICC_CLI_AMD64='v1.98.2 6f850600d496e77b6b3d65ff155a97bb89f955f95c6bf595381dcd170cbf9019'
 
 if [[ "${SLICC_CLI_ARM64%% *}" != "${SLICC_CLI_AMD64%% *}" ]]; then
   echo 'The arm64 and amd64 CLI pins name different releases.' >&2; exit 1
