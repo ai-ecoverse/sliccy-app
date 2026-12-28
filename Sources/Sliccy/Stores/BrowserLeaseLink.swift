@@ -33,8 +33,8 @@ final class BrowserLeaseLink {
     let route: BrowserLeaseRoute
     private(set) var control: BrowserLeaseControl?
     private(set) var message = "Starting the lease-only link…"
-    private let child = CLIProcess()
-    @ObservationIgnored private var reader: Task<Void, Never>?
+    let child = CLIProcess()
+    @ObservationIgnored private(set) var reader: Task<Void, Never>?
 
     private let exchange: BrowserLeaseControl.Exchange
     init(route: BrowserLeaseRoute, exchange: @escaping BrowserLeaseControl.Exchange = BrowserLeaseControl.ownedSocket) {
@@ -48,6 +48,7 @@ final class BrowserLeaseLink {
                started: @escaping @MainActor () -> Void = {}) {
         guard reader == nil, let invocation = route.invocation(join: join) else { return }
         reader = Task { [self] in
+            let ending: String
             do {
                 guard browserIsCurrent() else { throw CLIControlError.unavailable }
                 message = "Waiting for the lease-only link…"
@@ -79,10 +80,11 @@ final class BrowserLeaseLink {
                         }
                     }
                 }
-                message = "The lease-only broker stopped."
+                ending = "The lease-only broker stopped."
             } catch {
-                message = "Lease-only link unavailable. No ordinary browser link was opened instead."
+                ending = "Lease-only link unavailable. No ordinary browser link was opened instead."
             }
+            if !Task.isCancelled { message = ending }
             stop()
         }
     }
@@ -115,5 +117,9 @@ extension WorkspaceStore {
         }, started: { [weak self] in self?.save() })
     }
 
-    func stopBrowserLeaseControl(_ id: UUID) { browserLeaseLinks.removeValue(forKey: id)?.stop() }
+    func stopBrowserLeaseControl(_ id: UUID) {
+        guard let link = browserLeaseLinks.removeValue(forKey: id) else { return }
+        link.stop()
+        retire(link.child, for: id)
+    }
 }

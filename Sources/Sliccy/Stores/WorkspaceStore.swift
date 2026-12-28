@@ -20,7 +20,7 @@ final class WorkspaceStore {
     var reconfiguring: Set<UUID> = []
     var openingBrowser: Set<UUID> = []
     @ObservationIgnored var configurationTasks: [UUID: Task<Void, Never>] = [:]
-    @ObservationIgnored var retiringProcesses: [UUID: CLIProcess] = [:]
+    @ObservationIgnored var retiringProcesses: [UUID: [CLIProcess]] = [:]
     @ObservationIgnored var attachedBrowsers: [UUID: CLIResources.Browser] = [:]
     /// The folders each running local launch offered with `--mount`.
     @ObservationIgnored var offeredFolders: [UUID: [FolderGrant]] = [:]

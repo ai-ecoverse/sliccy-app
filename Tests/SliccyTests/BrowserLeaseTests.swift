@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import Observation
 import Testing
@@ -185,16 +186,31 @@ struct BrowserLeaseTests {
         #expect(try f.ops().filter { $0 == "cdp-lease-revoke" }.count == 1)
     }
 
-    @Test func runningLeaseFollowerIsRecordedForRelaunchCleanup() async throws {
-        let f = try fixture("approve")
+    @Test func leaseFollowerIsRecordedAndWaitedForUntilItExits() async throws {
+        let f = try fixture("lingering")
         defer { f.close() }
         try await settled(f)
         let pid = try #require(f.link.runningPID)
-        let store = WorkspaceStore(preview: true, defaults: nil)
-        let id = store.sessions[0].id
+        defer { if f.link.runningPID == pid { kill(pid, SIGKILL) } }
+        let store = WorkspaceStore(defaults: nil)
+        let session = Session(name: "Lease", device: "Remote SLICC", kind: .remote, profile: "Remote",
+                              connection: .disconnected, access: .init(browser: nil, network: false), usesLiveRuntime: true)
+        let id = session.id
+        store.sessions = [session]
+        store.joinCredentials[id] = join
+        store.cliExecutable = f.root.appending(path: "missing").path
         store.browserLeaseLinks[id] = f.link
         #expect(store.cliProcesses(id).map(\.pid).contains(pid))
         store.stopBrowserLeaseControl(id)
+        #expect(store.browserLeaseLinks[id] == nil)
+        #expect(store.cliProcesses(id).map(\.pid).contains(pid))
+        store.reconnect(id)
+        let connection = try #require(store.connections[id])
+        for _ in 0..<100 { await Task.yield() }
+        #expect(store.session(id)?.connection == .connecting)
+        kill(pid, SIGKILL)
+        await connection.value
+        #expect(store.session(id)?.connectionMessage == CLIError.missing.errorDescription)
         #expect(!store.cliProcesses(id).map(\.pid).contains(pid))
     }
 
@@ -202,7 +218,10 @@ struct BrowserLeaseTests {
     func nonexclusiveOrIncompleteStatusNeverExposesAReview(mode: String) async throws {
         let f = try fixture(mode)
         defer { f.close() }
+        let reader = try #require(f.link.reader)
         try await settled(f)
+        await reader.value
+        #expect(f.link.message == "Lease-only link unavailable: the broker did not confirm an exclusive route.")
         #expect(f.link.control == nil)
         #expect(try f.ops() == ["exclusive-follow", "status"])
     }

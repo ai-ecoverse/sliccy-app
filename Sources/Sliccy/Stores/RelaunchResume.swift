@@ -85,9 +85,10 @@ extension WorkspaceStore {
 
     /// Every CLI child this launch runs for a session, and ones a resume still waits for.
     func cliProcesses(_ id: UUID) -> [CLIProcessIdentity] {
-        let pids = [liveProcesses[id], retiringProcesses[id], inventoryProcesses[id], approvalProcesses[id],
+        let pids = [liveProcesses[id], inventoryProcesses[id], approvalProcesses[id],
                      watchProcesses[id], tabBridges[id]].compactMap { $0?.runningPID }
-        let owned = (pids + [browserLeaseLinks[id]?.runningPID].compactMap { $0 }).compactMap(CLIProcessIdentity.current)
+        let owned = (pids + [browserLeaseLinks[id]?.runningPID].compactMap { $0 } +
+                     (retiringProcesses[id] ?? []).compactMap(\.runningPID)).compactMap(CLIProcessIdentity.current)
         return owned + (inheritedProcesses[id] ?? [])
     }
 

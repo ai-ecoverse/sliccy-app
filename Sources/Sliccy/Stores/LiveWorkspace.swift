@@ -99,7 +99,7 @@ extension WorkspaceStore {
                 let inherited = self.inheritedProcesses[id] ?? []
                 let system = self.relaunchSystem
                 let previousRunning = { @MainActor in
-                    self.retiringProcesses[id]?.runningPID != nil || inherited.contains(where: system.isRunning)
+                    self.retiringProcesses[id]?.contains { $0.runningPID != nil } == true || inherited.contains(where: system.isRunning)
                 }
                 let deadline = ContinuousClock.now.advanced(by: .seconds(8))
                 while previousRunning(), ContinuousClock.now < deadline {
@@ -294,6 +294,10 @@ extension WorkspaceStore {
         }
     }
 
+    func retire(_ child: CLIProcess, for id: UUID) {
+        retiringProcesses[id] = ((retiringProcesses[id] ?? []) + [child]).filter { $0.runningPID != nil }
+    }
+
     func disconnectLive(_ id: UUID) {
         configurationTasks.removeValue(forKey: id)?.cancel()
         reconfiguring.remove(id)
@@ -309,7 +313,7 @@ extension WorkspaceStore {
         // SIGTERM ends our link while preserving Chrome, its profile and the agent.
         if let child = liveProcesses.removeValue(forKey: id) {
             child.terminate()
-            retiringProcesses[id] = child
+            retire(child, for: id)
         }
         liveExecutables[id] = nil
         clearLiveConnection(id)
