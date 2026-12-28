@@ -196,11 +196,12 @@ final class BrowserLinkEndpoint {
         if let starting { return try await starting.value }
         let task = Task { try await open() }
         starting = task
-        defer { starting = nil }
+        defer { if starting == task { starting = nil } }
         return try await task.value
     }
 
     private func open() async throws -> UInt16 {
+        try Task.checkCancellation()
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         parameters.allowLocalEndpointReuse = false
@@ -237,6 +238,8 @@ final class BrowserLinkEndpoint {
     }
 
     func stop() {
+        starting?.cancel()
+        starting = nil
         pending?.cancel()
         pending = nil
         listener?.cancel()

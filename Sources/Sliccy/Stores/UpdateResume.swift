@@ -45,7 +45,7 @@ extension WorkspaceStore {
             .map { UpdateResume.Link(id: $0.id, local: $0.localBrowserProfile != nil,
                                      offerCredentials: credentialOffers.contains($0.id)) }
         guard let build, !links.isEmpty else { defaults.removeObject(forKey: UpdateResume.key); return }
-        let pids = (Array(liveProcesses.values) + Array(retiringProcesses.values)).compactMap(\.runningPID)
+        let pids = (Array(liveProcesses.values) + retiringProcesses.values.flatMap { $0 }).compactMap(\.runningPID)
         let record = UpdateResume(written: now, build: build, links: links, pids: pids)
         guard let data = try? JSONEncoder().encode(record) else { return }
         defaults.set(data, forKey: UpdateResume.key)
