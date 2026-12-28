@@ -221,7 +221,7 @@ struct SharedTabsTests {
         #expect(sync.devices.map(\.platform) == ["mac", "mac-browser"])
     }
 
-    @Test func aFailedSendNamesTheDeviceAsTheMenuDoes() async {
+    @Test(.timeLimit(.minutes(1))) func aFailedSendNamesTheDeviceAsTheMenuDoes() async {
         let sync = SharedTabsSync(transport: InMemorySharedTabs(), deviceId: Self.mac, deviceName: "Mac")
         sync.apply(.received(devices: [device(1, "mac", "Studio", .now), device(2, "mac-browser", "Studio", .now)], requests: []))
         let store = WorkspaceStore(defaults: nil, sharedTabs: sync)
@@ -229,11 +229,11 @@ struct SharedTabsTests {
         session.usesLiveRuntime = true
         session.localBrowserProfile = "Default"
         store.sessions = [session]
-        store.localBrowserEndpoints[session.id] = "http://127.0.0.1:9222"
+        store.localBrowserEndpoints[session.id] = "http://127.0.0.1:1"
         store.browserTabs[session.id] = .init(tabs: [BrowserTab(id: "T", title: "Blank", url: "about:blank")], loaded: true)
         store.browserTargets = { _ in [] }
         store.sendTab("T", in: session.id, to: device(1, "mac", "Studio", .now).id)
-        for _ in 0..<100 where store.errorMessage == nil { await Task.yield() }
+        while store.errorMessage == nil { await Task.yield() }
         #expect(store.errorMessage?.hasSuffix("sent to SLICC on Studio.") == true)
     }
 
