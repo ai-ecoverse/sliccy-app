@@ -21,6 +21,20 @@ def configuration():
         raise ValueError("unexpected update feed")
     return config
 
+def parse_releases(text):
+    text = text.strip()
+    releases = []
+    while text:
+        page, end = json.JSONDecoder().raw_decode(text)
+        releases.extend(page)
+        text = text[end:].lstrip()
+    return releases
+
+def newest_published_tag(releases):
+    stable = [r["tag_name"] for r in releases if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", r["tag_name"])
+              and not r.get("draft") and not r.get("prerelease")]
+    return max(stable, key=lambda tag: tuple(map(int, tag[1:].split("."))), default=None)
+
 if __name__ == "__main__":
     config = configuration()
     if len(sys.argv) == 2 and sys.argv[1] == "--version":
