@@ -136,6 +136,19 @@ if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" == 7 ]];
   /usr/bin/codesign --verify --deep --strict --all-architectures -R "=$requirement" "$signed_app"
   python3 "$(dirname "$0")/universal_manifest.py" "$signed_app" "$artifact_dir/universal-manifest.json"
 fi
+embedded_profile="$signed_app/Contents/embedded.provisionprofile"
+if [[ -e "$embedded_profile" ]]; then
+  pair_dir=$(mktemp -d "$RUNNER_TEMP/sliccy-pair.XXXXXX")
+  trap 'rm -rf "$pair_dir"' EXIT
+  if ! /usr/bin/codesign -d --extract-certificates="$pair_dir/certificate" "$signed_app" >/dev/null 2>&1 ||
+    ! /usr/bin/security cms -D -i "$embedded_profile" > "$pair_dir/profile.plist" 2>/dev/null; then
+    echo "The provisioning profile doesn't list the signing certificate: the signature or profile is unreadable." >&2
+    exit 1
+  fi
+  python3 "$(dirname "$0")/profile_certificate.py" "$pair_dir/profile.plist" "$pair_dir/certificate0"
+  rm -rf "$pair_dir"
+  trap - EXIT
+fi
 /usr/bin/ditto -c -k --keepParent "$signed_app" "$artifact_dir/Sliccy-notarize.zip"
 private_dir=$(mktemp -d "$RUNNER_TEMP/sliccy-notary.XXXXXX")
 trap 'rm -rf "$private_dir"' EXIT
