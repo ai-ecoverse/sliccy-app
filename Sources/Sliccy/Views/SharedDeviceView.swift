@@ -24,14 +24,14 @@ struct SharedDeviceView: View {
                     HStack(spacing: 12) {
                         Image(systemName: device.kind?.symbol ?? "ipad.and.iphone").font(.title).foregroundStyle(.tint)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(device.name.isEmpty ? "Unnamed device" : device.name).font(.title2).fontWeight(.semibold)
-                            Text("Sliccy Browser · updated \(device.modifiedAt.formatted(.relative(presentation: .named)))")
+                            Text(store.sharedTabTargets.label(for: device)).font(.title2).fontWeight(.semibold)
+                            Text("\(device.appName) · updated \(device.modifiedAt.formatted(.relative(presentation: .named)))")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                     }.padding(.vertical, 8)
                 }
                 if device.groups.allSatisfy(\.tabs.isEmpty) {
-                    Text("No tabs are open in Sliccy Browser on this device.").foregroundStyle(.secondary)
+                    Text("No tabs are open in \(device.appName) on this device.").foregroundStyle(.secondary)
                 }
                 ForEach(device.groups.filter { !$0.tabs.isEmpty }) { group in
                     Section(group.name.isEmpty ? "Tabs" : group.name) {
@@ -45,7 +45,7 @@ struct SharedDeviceView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle(device.name)
+            .navigationTitle(store.sharedTabTargets.label(for: device))
         } else {
             ContentUnavailableView("Device not available", systemImage: "ipad.and.iphone",
                                    description: Text("It hasn’t shared tabs through iCloud recently."))

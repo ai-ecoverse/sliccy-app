@@ -126,7 +126,7 @@ struct BrowserTabsView: View {
         if session.isLive, store.sharedTabs != nil {
             Menu("Send to") {
                 ForEach(store.sharedTabTargets) { device in
-                    Button(device.name.isEmpty ? "Unnamed device" : device.name) { store.sendTab(tab.id, in: session.id, to: device.id) }
+                    Button(store.sharedTabTargets.label(for: device)) { store.sendTab(tab.id, in: session.id, to: device.id) }
                 }
             }.disabled(store.sharedTabTargets.isEmpty)
         }

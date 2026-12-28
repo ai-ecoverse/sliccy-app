@@ -384,7 +384,7 @@ final class SharedTabsSync {
     /// Republished at least this often while unchanged, so other devices see it is current.
     static let heartbeat: TimeInterval = 24 * 60 * 60
 
-    /// Other devices' tabs, most recently updated first.
+    /// Other devices' tabs, most recently updated first, with a Mac's Sliccy right after its Sliccy Browser.
     private(set) var devices: [SharedDevice] = []
     private(set) var status: String?
     @ObservationIgnored let deviceId: String
@@ -494,7 +494,7 @@ final class SharedTabsSync {
         self.devices = known.values.filter {
             let age = now.timeIntervalSince($0.modifiedAt)
             return age >= -SharedTabs.clockSkew && age <= SharedTabs.deviceTTL
-        }.sorted { $0.modifiedAt != $1.modifiedAt ? $0.modifiedAt > $1.modifiedAt : $0.id < $1.id }
+        }.sorted { $0.modifiedAt != $1.modifiedAt ? $0.modifiedAt > $1.modifiedAt : $0.id < $1.id }.pairedByMac()
     }
 
     func device(_ id: String) -> SharedDevice? { devices.first { $0.id == id } }
