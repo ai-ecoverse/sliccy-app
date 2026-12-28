@@ -131,7 +131,7 @@ extension WorkspaceStore {
     func sendTab(_ tab: String, in instance: UUID, to device: String) {
         guard let sync = sharedTabs, let endpoint = tabEndpoint(instance),
               let listed = browserTabs[instance]?.tabs.first(where: { $0.id == tab }) else { return }
-        let name = sync.device(device)?.name ?? "the other device"
+        let name = sync.device(device).map(sync.devices.label(for:)) ?? "the other device"
         Task { [weak self] in
             guard let targets = try? await self?.browserTargets(endpoint),
                   let shared = SharedTabResolver.resolve([listed], targets: targets).first else {

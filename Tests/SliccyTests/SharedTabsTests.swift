@@ -152,6 +152,91 @@ struct SharedTabsTests {
         #expect(mac.devices.isEmpty)
     }
 
+    private func device(_ number: Int, _ platform: String, _ name: String, _ modifiedAt: Date) -> SharedDevice {
+        .init(id: "00000000-0000-4000-8000-00000000000\(number)", platform: platform, modifiedAt: modifiedAt, name: name, groups: [])
+    }
+
+    private func labels(_ sync: SharedTabsSync) -> [String] { sync.devices.map(sync.devices.label(for:)) }
+
+    @Test func sliccyBrowserForMacDecodesWithTheMacIcon() throws {
+        let record = try SharedTabsCodec.deviceRecord(device: Self.pad, platform: "mac-browser", modifiedAt: .now, payload: payload([], name: "Studio"))
+        guard case .device(let browser) = SharedTabsCodec.decode(record) else { Issue.record("the record was refused"); return }
+        #expect(browser.kind?.symbol == "laptopcomputer")
+        #expect(browser.appName == "Sliccy Browser")
+        #expect(device(1, "mac", "Studio", .now).appName == "Sliccy")
+        #expect(device(1, "toaster", "Studio", .now).kind == nil)
+    }
+
+    @Test func aMacWithBothAppsListsSliccyRightBelowItsBrowser() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let sync = SharedTabsSync(transport: InMemorySharedTabs(), deviceId: Self.mac, deviceName: "Mac", clock: { now })
+        sync.apply(.received(devices: [
+            device(1, "mac", "Studio", now - 10),
+            device(2, "ios", "iPad", now - 20),
+            device(3, "mac-browser", "Studio", now - 30),
+            device(4, "mac", "Laptop", now - 40),
+            device(5, "ios", "Studio", now - 50),
+        ], requests: []))
+        #expect(labels(sync) == ["iPad", "Studio", "SLICC on Studio", "Laptop", "Studio"])
+        #expect(sync.devices.map(\.name) == ["iPad", "Studio", "Studio", "Laptop", "Studio"])
+        #expect(sync.devices.map(\.platform) == ["ios", "mac-browser", "mac", "mac", "ios"])
+    }
+
+    @Test func macsSharingOneNameAreEachListedOnceBelowABrowser() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let sync = SharedTabsSync(transport: InMemorySharedTabs(), deviceId: Self.mac, deviceName: "Mac", clock: { now })
+        sync.apply(.received(devices: [
+            device(1, "mac", "Studio", now - 10),
+            device(2, "mac-browser", "Studio", now - 20),
+            device(3, "mac", "Studio", now - 30),
+            device(4, "mac-browser", "Studio", now - 40),
+            device(5, "mac", "Studio", now - 50),
+        ], requests: []))
+        #expect(sync.devices.map(\.id.last) == ["2", "1", "4", "3", "5"])
+    }
+
+    @Test func aMacWithOnlySliccyKeepsItsPlainName() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let sync = SharedTabsSync(transport: InMemorySharedTabs(), deviceId: Self.mac, deviceName: "Mac", clock: { now })
+        sync.apply(.received(devices: [device(1, "mac", "Studio", now), device(2, "mac-browser", "Laptop", now - 10)], requests: []))
+        #expect(labels(sync) == ["Studio", "Laptop"])
+    }
+
+    @Test func sliccyGetsItsPlainNameBackWhenTheBrowserAgesOut() {
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let sync = SharedTabsSync(transport: InMemorySharedTabs(), deviceId: Self.mac, deviceName: "Mac", clock: { now })
+        sync.apply(.received(devices: [device(1, "mac", "Studio", now), device(2, "mac-browser", "Studio", now)], requests: []))
+        #expect(labels(sync) == ["Studio", "SLICC on Studio"])
+        now += SharedTabs.deviceTTL + 1
+        sync.apply(.received(devices: [device(1, "mac", "Studio", now)], requests: []))
+        #expect(labels(sync) == ["Studio"])
+        #expect(sync.devices.map(\.platform) == ["mac"])
+    }
+
+    @Test func devicesWithoutANameAreNotPaired() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let sync = SharedTabsSync(transport: InMemorySharedTabs(), deviceId: Self.mac, deviceName: "Mac", clock: { now })
+        sync.apply(.received(devices: [device(1, "mac", "", now), device(2, "mac-browser", "", now - 10)], requests: []))
+        #expect(labels(sync) == ["Unnamed device", "Unnamed device"])
+        #expect(sync.devices.map(\.platform) == ["mac", "mac-browser"])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aFailedSendNamesTheDeviceAsTheMenuDoes() async {
+        let sync = SharedTabsSync(transport: InMemorySharedTabs(), deviceId: Self.mac, deviceName: "Mac")
+        sync.apply(.received(devices: [device(1, "mac", "Studio", .now), device(2, "mac-browser", "Studio", .now)], requests: []))
+        let store = WorkspaceStore(defaults: nil, sharedTabs: sync)
+        var session = Session(name: "seven", device: "This Mac", kind: .browser, profile: "Default", connection: .connected, access: .init(browser: "chrome"))
+        session.usesLiveRuntime = true
+        session.localBrowserProfile = "Default"
+        store.sessions = [session]
+        store.localBrowserEndpoints[session.id] = "http://127.0.0.1:1"
+        store.browserTabs[session.id] = .init(tabs: [BrowserTab(id: "T", title: "Blank", url: "about:blank")], loaded: true)
+        store.browserTargets = { _ in [] }
+        store.sendTab("T", in: session.id, to: device(1, "mac", "Studio", .now).id)
+        while store.errorMessage == nil { await Task.yield() }
+        #expect(store.errorMessage?.hasSuffix("sent to SLICC on Studio.") == true)
+    }
+
     @Test func aSentTabOpensOnceOnItsDeviceAndThenGoes() async throws {
         let zone = InMemorySharedTabsZone()
         let mac = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.mac, deviceName: "Mac")

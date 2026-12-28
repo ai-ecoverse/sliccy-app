@@ -61,7 +61,7 @@ generates its UUID once and keeps it in its defaults (`sliccy.tabs.deviceId`).
 | Field | Type | |
 | --- | --- | --- |
 | `schemaVersion` | Int64 | `1` |
-| `platform` | String | `mac`, `ios` or `visionos` |
+| `platform` | String | `mac`, `mac-browser`, `ios` or `visionos` |
 | `modifiedAt` | Date | when the device last wrote it |
 | `payload` | encrypted Bytes | UTF-8 JSON, below |
 
@@ -91,6 +91,9 @@ sharing is turned off before sync has started, the deletion waits and is sent wh
 it starts.
 An unchanged record is written again once a day. Readers hide devices that haven't
 written for 30 days, and records dated more than five minutes in the future.
+When a `mac-browser` and a `mac` record have the same computer name, readers pair them
+as one Mac: its plain name means Sliccy Browser, and Sliccy follows directly below as
+`SLICC on <Mac name>`.
 
 ### `SliccyTabRequest`, one per tab sent
 

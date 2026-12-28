@@ -69,9 +69,10 @@ enum SharedTabs {
 /// What a device platform is called, from the record's `platform` field.
 enum SharedPlatform: String, Sendable {
     case mac, ios, visionos
+    case macBrowser = "mac-browser"
     var symbol: String {
         switch self {
-        case .mac: "laptopcomputer"
+        case .mac, .macBrowser: "laptopcomputer"
         case .ios: "ipad.and.iphone"
         case .visionos: "visionpro"
         }
@@ -146,6 +147,32 @@ struct SharedDevice: Identifiable, Equatable, Sendable {
 
     var kind: SharedPlatform? { SharedPlatform(rawValue: platform) }
     var tabCount: Int { groups.reduce(0) { $0 + $1.tabs.count } }
+    var appName: String { kind == .mac ? "Sliccy" : "Sliccy Browser" }
+}
+
+extension [SharedDevice] {
+    func label(for device: SharedDevice) -> String {
+        guard !device.name.isEmpty else { return "Unnamed device" }
+        return sharesMacWithBrowser(device) ? "SLICC on \(device.name)" : device.name
+    }
+
+    func pairedByMac() -> [SharedDevice] {
+        var waiting = Dictionary(grouping: filter(sharesMacWithBrowser), by: \.name)
+        var result: [SharedDevice] = []
+        for device in self where !sharesMacWithBrowser(device) {
+            result.append(device)
+            guard device.kind == .macBrowser, let partners = waiting[device.name] else { continue }
+            let isLast = last { $0.kind == .macBrowser && $0.name == device.name }?.id == device.id
+            let placed = isLast ? partners : Array(partners.prefix(1))
+            result += placed
+            waiting[device.name] = Array(partners.dropFirst(placed.count))
+        }
+        return result
+    }
+
+    private func sharesMacWithBrowser(_ device: SharedDevice) -> Bool {
+        device.kind == .mac && !device.name.isEmpty && contains { $0.kind == .macBrowser && $0.name == device.name }
+    }
 }
 
 /// A `SliccyTabRequest` record's encrypted payload.

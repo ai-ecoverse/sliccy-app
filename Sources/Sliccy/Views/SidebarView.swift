@@ -74,7 +74,7 @@ struct SidebarView: View {
                     ForEach(sync.devices) { device in
                         Label {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(device.name.isEmpty ? "Unnamed device" : device.name).lineLimit(1)
+                                Text(sync.devices.label(for: device)).lineLimit(1)
                                 Text("\(device.tabCount == 1 ? "1 tab" : "\(device.tabCount) tabs") · \(device.modifiedAt.formatted(.relative(presentation: .named)))")
                                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
