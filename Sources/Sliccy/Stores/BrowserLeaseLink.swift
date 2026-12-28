@@ -34,7 +34,7 @@ final class BrowserLeaseLink {
     private(set) var control: BrowserLeaseControl?
     private(set) var message = "Starting the lease-only link…"
     private let child = CLIProcess()
-    @ObservationIgnored private var reader: Task<Void, Never>?
+    @ObservationIgnored private(set) var reader: Task<Void, Never>?
 
     private let exchange: BrowserLeaseControl.Exchange
     init(route: BrowserLeaseRoute, exchange: @escaping BrowserLeaseControl.Exchange = BrowserLeaseControl.ownedSocket) {

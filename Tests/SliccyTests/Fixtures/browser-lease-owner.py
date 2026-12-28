@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import signal
 import socket
 import sys
 import time
@@ -10,6 +11,8 @@ root = Path(__file__).resolve().parent
 config = json.loads((root / 'fixture.json').read_bytes())
 ops = ['status', 'cdp-lease-list', 'cdp-lease-approve', 'cdp-lease-deny', 'cdp-lease-revoke']
 mode = config['mode']
+if mode == 'lingering':
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
 
 def record(op):
     with (root / 'ops').open('a') as f:

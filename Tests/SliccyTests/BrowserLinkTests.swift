@@ -93,14 +93,7 @@ import Testing
 
     /// Turning the link off while the port opens leaves no port listening.
     @Test func stoppingWhileThePortOpensCancelsIt() async throws {
-        final class Link: BrowserLinkServing {
-            func versionDocument(socketURL: String) -> Data? { nil }
-            func listDocument() async -> Data? { nil }
-            func openChannel(_ client: BrowserLinkClient) -> Int? { nil }
-            func clientSent(_ text: String, on channel: Int) {}
-            func clientClosed(_ channel: Int) {}
-        }
-        let link = Link()
+        let link = IdleLink()
         let endpoint = BrowserLinkEndpoint(link: link)
         let starting = Task { try await endpoint.start() }
         for _ in 0..<100 where endpoint.pending == nil { await Task.yield() }
@@ -112,6 +105,21 @@ import Testing
         let port = try await endpoint.start()
         #expect(endpoint.port == port)
         endpoint.stop()
+    }
+
+    @Test func restartingWhileThePortOpensGetsAPortOfItsOwn() async throws {
+        let link = IdleLink()
+        let endpoint = BrowserLinkEndpoint(link: link)
+        defer { endpoint.stop() }
+        let stopped = Task { try await endpoint.start() }
+        for _ in 0..<100 where endpoint.pending == nil { await Task.yield() }
+        try #require(endpoint.pending != nil)
+        endpoint.stop()
+        let restarted = Task { try await endpoint.start() }
+        await #expect(throws: CancellationError.self) { try await stopped.value }
+        let joined = try await endpoint.start()
+        #expect(try await restarted.value == joined)
+        #expect(endpoint.port == joined)
     }
 
     private static func ownRequirement() throws -> String {
@@ -130,6 +138,14 @@ import Testing
         for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
         try #require(condition())
     }
+}
+
+private final class IdleLink: BrowserLinkServing {
+    func versionDocument(socketURL: String) -> Data? { nil }
+    func listDocument() async -> Data? { nil }
+    func openChannel(_ client: BrowserLinkClient) -> Int? { nil }
+    func clientSent(_ text: String, on channel: Int) {}
+    func clientClosed(_ channel: Int) {}
 }
 
 /// The browser's end of the socket, as the test plays it.
