@@ -8,21 +8,29 @@ import SwiftUI
 struct SidebarGlass: NSViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
 
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let backdrop = NSVisualEffectView()
-        backdrop.blendingMode = .behindWindow
-        backdrop.material = .popover
-        let glass = NSGlassEffectView()
-        glass.style = .clear
-        glass.cornerRadius = 0
-        glass.autoresizingMask = [.width, .height]
-        backdrop.addSubview(glass)
-        return backdrop
-    }
+    func makeNSView(context: Context) -> Backdrop { Backdrop() }
 
-    func updateNSView(_ backdrop: NSVisualEffectView, context: Context) {
-        // Clear glass brightens what it covers, which washes out light text over a bright window.
-        let glass = backdrop.subviews.first as? NSGlassEffectView
-        glass?.tintColor = colorScheme == .dark ? .black.withAlphaComponent(0.5) : nil
+    func updateNSView(_ backdrop: Backdrop, context: Context) { backdrop.adapt(to: colorScheme) }
+
+    final class Backdrop: NSVisualEffectView {
+        let glass = NSGlassEffectView()
+
+        init() {
+            super.init(frame: .zero)
+            blendingMode = .behindWindow
+            material = .popover
+            glass.style = .clear
+            glass.cornerRadius = 0
+            glass.autoresizingMask = [.width, .height]
+            addSubview(glass)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+        /// Clear glass brightens what it covers, which washes out light text over a bright window.
+        func adapt(to colorScheme: ColorScheme) {
+            glass.tintColor = colorScheme == .dark ? .black.withAlphaComponent(0.5) : nil
+        }
     }
 }
