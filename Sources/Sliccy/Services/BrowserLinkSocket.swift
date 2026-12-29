@@ -35,8 +35,7 @@ enum BrowserLinkWire {
     static let listeningNotification = Notification.Name("ai.sliccy.mac.devtools-link.listening")
     /// The link's revision Sliccy speaks.
     static let version = 1
-    /// What the program dialing the socket must be: Sliccy Browser, signed by its team.
-    static let browserRequirement = #"anchor apple generic and certificate leaf[subject.OU] = "S8LB56P782" and identifier "ai.sliccy.browser""#
+    static let browserRequirement = #"anchor apple generic and identifier "ai.sliccy.browser" and (certificate leaf[subject.OU] = "S8LB56P782" or certificate leaf[field.1.2.840.113635.100.6.1.25.1] exists or certificate leaf[field.1.2.840.113635.100.6.1.9] exists)"#
     /// The longest line either side sends: one 64 MiB DevTools message, escaped, and its frame.
     static let maximumLine = 2 * 64 * 1024 * 1024 + 64 * 1024
     static let entitlement = "com.apple.security.application-groups"
@@ -74,13 +73,16 @@ final class BrowserLinkListener: @unchecked Sendable {
     private let requirement: String
     private let queue = DispatchQueue(label: "ai.sliccy.mac.browser-link.listener")
     private let connected: @Sendable (BrowserLinkConnection) -> Void
+    private let refused: @Sendable (pid_t) -> Void
     private var source: DispatchSourceRead?
 
     init(path: String, requirement: String = BrowserLinkWire.browserRequirement,
-         connected: @escaping @Sendable (BrowserLinkConnection) -> Void) {
+         connected: @escaping @Sendable (BrowserLinkConnection) -> Void,
+         refused: @escaping @Sendable (pid_t) -> Void) {
         self.path = path
         self.requirement = requirement
         self.connected = connected
+        self.refused = refused
     }
 
     deinit { source?.cancel() }
@@ -96,7 +98,12 @@ final class BrowserLinkListener: @unchecked Sendable {
             for _ in 0..<8 {
                 let client = Darwin.accept(fd, nil, nil)
                 guard client >= 0 else { return }
-                guard let self, Self.admits(client, requirement: self.requirement) else { Darwin.close(client); continue }
+                guard let self else { Darwin.close(client); continue }
+                guard Self.admits(client, requirement: self.requirement) else {
+                    if let peer = Self.connectedPeer(client) { self.refused(peer) }
+                    Darwin.close(client)
+                    continue
+                }
                 self.connected(BrowserLinkConnection(fd: client))
             }
         }
@@ -130,6 +137,12 @@ final class BrowserLinkListener: @unchecked Sendable {
               SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributeAudit: data] as CFDictionary, [], &code) == errSecSuccess,
               let code else { return false }
         return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
+    }
+
+    private static func connectedPeer(_ fd: Int32) -> pid_t? {
+        var peer: pid_t = 0
+        var size = socklen_t(MemoryLayout<pid_t>.size)
+        return getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &peer, &size) == 0 ? peer : nil
     }
 
     private func bind() throws(Failure) -> Int32 {
