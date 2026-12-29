@@ -35,7 +35,7 @@ enum BrowserLinkWire {
     static let listeningNotification = Notification.Name("ai.sliccy.mac.devtools-link.listening")
     /// The link's revision Sliccy speaks.
     static let version = 1
-    static let browserRequirement = #"anchor apple generic and identifier "ai.sliccy.browser" and (certificate leaf[subject.OU] = "S8LB56P782" or certificate leaf[field.1.2.840.113635.100.6.1.25.1] exists or certificate leaf[field.1.2.840.113635.100.6.1.9] exists)"#
+    static let browserRequirement = #"anchor apple generic and identifier "ai.sliccy.browser" and (certificate leaf[subject.OU] = "S8LB56P782" or (certificate leaf[field.1.2.840.113635.100.6.1.25.1] exists or certificate leaf[field.1.2.840.113635.100.6.1.9] exists) and entitlement["com.apple.developer.team-identifier"] = "S8LB56P782")"#
     /// The longest line either side sends: one 64 MiB DevTools message, escaped, and its frame.
     static let maximumLine = 2 * 64 * 1024 * 1024 + 64 * 1024
     static let entitlement = "com.apple.security.application-groups"

@@ -93,12 +93,10 @@ import Testing
     }
 
     /// Turning the link off while the port opens leaves no port listening.
-    @Test func stoppingWhileThePortOpensCancelsIt() async throws {
+    @Test(.timeLimit(.minutes(1))) func stoppingWhileThePortOpensCancelsIt() async throws {
         let link = IdleLink()
         let endpoint = BrowserLinkEndpoint(link: link)
-        let starting = Task { try await endpoint.start() }
-        for _ in 0..<100 where endpoint.pending == nil { await Task.yield() }
-        try #require(endpoint.pending != nil)
+        let starting = try await Self.opening(endpoint)
         endpoint.stop()
         await #expect(throws: CancellationError.self) { try await starting.value }
         #expect(endpoint.port == nil)
@@ -108,13 +106,11 @@ import Testing
         endpoint.stop()
     }
 
-    @Test func restartingWhileThePortOpensGetsAPortOfItsOwn() async throws {
+    @Test(.timeLimit(.minutes(1))) func restartingWhileThePortOpensGetsAPortOfItsOwn() async throws {
         let link = IdleLink()
         let endpoint = BrowserLinkEndpoint(link: link)
         defer { endpoint.stop() }
-        let stopped = Task { try await endpoint.start() }
-        for _ in 0..<100 where endpoint.pending == nil { await Task.yield() }
-        try #require(endpoint.pending != nil)
+        let stopped = try await Self.opening(endpoint)
         endpoint.stop()
         let restarted = Task { try await endpoint.start() }
         await #expect(throws: CancellationError.self) { try await stopped.value }
@@ -221,6 +217,19 @@ import Testing
                 peer.terminationHandler = nil
                 exited.resume(throwing: error)
             }
+        }
+    }
+
+    private static func opening(_ endpoint: BrowserLinkEndpoint) async throws -> Task<UInt16, any Error> {
+        while true {
+            let starting = Task { try await endpoint.start() }
+            while endpoint.pending == nil, endpoint.port == nil {
+                try Task.checkCancellation()
+                await Task.yield()
+            }
+            if endpoint.pending != nil { return starting }
+            _ = try await starting.value
+            endpoint.stop()
         }
     }
 
