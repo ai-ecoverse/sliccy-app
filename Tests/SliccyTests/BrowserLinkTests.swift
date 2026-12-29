@@ -147,6 +147,10 @@ import Testing
 
         service.setOn(false)
         #expect(service.status.hasPrefix("Off."))
+        while FileManager.default.fileExists(atPath: path) {
+            try Task.checkCancellation()
+            await Task.yield()
+        }
         service.setOn(true)
         #expect(service.status == waiting)
 
