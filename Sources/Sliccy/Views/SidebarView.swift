@@ -97,6 +97,8 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background { SidebarGlass().ignoresSafeArea() }
         .navigationTitle("Sliccy")
         .safeAreaInset(edge: .bottom) {
             HStack {
