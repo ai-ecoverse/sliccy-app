@@ -211,7 +211,7 @@ struct BrowserTabsTests {
         let started = Date()
         let result = try await TabRunner.run("/bin/sh", .init(arguments: ["-c", "echo done; sleep 30 & exit 0"]), deadline: .seconds(20))
         #expect(result.status == 0 && result.stdout == Data("done\n".utf8))
-        #expect(Date().timeIntervalSince(started) < 5)
+        #expect(Date().timeIntervalSince(started) < 15)
     }
 
     /// Many commands whose descendants keep the pipes open must not exhaust threads:
@@ -221,24 +221,24 @@ struct BrowserTabsTests {
         try await withThrowingTaskGroup(of: Void.self) { group in
             for _ in 0..<80 {
                 group.addTask {
-                    let result = try await TabRunner.run("/bin/sh", .init(arguments: ["-c", "echo ok; sleep 20 &"]), deadline: .seconds(15))
+                    let result = try await TabRunner.run("/bin/sh", .init(arguments: ["-c", "echo ok; sleep 60 &"]), deadline: .seconds(40))
                     #expect(result.stdout == Data("ok\n".utf8), "\(result.status) \(result.stdout.count) \(result.stderr)")
                 }
             }
             try await group.waitForAll()
         }
-        #expect(Date().timeIntervalSince(started) < 10)
+        #expect(Date().timeIntervalSince(started) < 30)
     }
 
     /// A task cancelled before the child starts still stops it, instead of leaving it to the deadline.
     @Test func cancelledBeforeStartStopsTheChild() async throws {
         let task = Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            return try await TabRunner.run("/bin/sleep", .init(arguments: ["10"]), deadline: .seconds(20))
+            return try await TabRunner.run("/bin/sleep", .init(arguments: ["60"]), deadline: .seconds(90))
         }
         let started = Date()
         _ = try? await task.value
-        #expect(Date().timeIntervalSince(started) < 6, "terminated, not left to run for 10 s")
+        #expect(Date().timeIntervalSince(started) < 30, "terminated, not left to run for 60 s")
     }
 
     /// The same for a shell whose own child would otherwise carry on and write a file.

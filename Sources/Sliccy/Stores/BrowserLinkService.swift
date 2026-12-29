@@ -24,6 +24,7 @@ final class BrowserLinkService: BrowserLinkServing {
     /// Where programs reach the browser while one is connected.
     private(set) var socketURL: String?
     private(set) var failure: String?
+    private var showsRefusal = false
 
     @ObservationIgnored private let socketPath: String
     @ObservationIgnored private let browserRequirement: String
@@ -31,6 +32,8 @@ final class BrowserLinkService: BrowserLinkServing {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var listener: BrowserLinkListener?
     @ObservationIgnored private var connection: BrowserLinkConnection?
+    @ObservationIgnored private var listening = 0
+    @ObservationIgnored private var loggedRefusal = false
     @ObservationIgnored private var hello: (product: String, userAgent: String, protocolVersion: String)?
     @ObservationIgnored private lazy var endpoint = BrowserLinkEndpoint(link: self)
     @ObservationIgnored private var clients: [Int: BrowserLinkClient] = [:]
@@ -59,6 +62,9 @@ final class BrowserLinkService: BrowserLinkServing {
         if !isOn { return "Off. Sliccy Browser’s tabs are not offered to programs on this Mac." }
         if let failure { return failure }
         if let browser, let socketURL { return "\(browser) is connected at \(socketURL)." }
+        if showsRefusal {
+            return "Sliccy refused a connection because it couldn’t confirm that it came from Sliccy Browser. Update Sliccy and Sliccy Browser, then try again."
+        }
         return "Waiting for Sliccy Browser. Open it and turn on Connect to Sliccy in its Settings › Agents."
     }
 
@@ -74,8 +80,12 @@ final class BrowserLinkService: BrowserLinkServing {
     func start() {
         guard isOn, listener == nil else { return }
         failure = nil
+        listening += 1
+        let listening = listening
         let listener = BrowserLinkListener(path: socketPath, requirement: browserRequirement) { [weak self] connection in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.connected(connection) } }
+        } refused: { [weak self] peer in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.refused(peer, listening: listening) } }
         }
         do {
             try listener.start()
@@ -101,12 +111,14 @@ final class BrowserLinkService: BrowserLinkServing {
         endpoint.stop()
         socketURL = nil
         failure = nil
+        clearRefusal()
     }
 
     // MARK: The browser
 
     private func connected(_ connection: BrowserLinkConnection) {
         guard listener != nil else { connection.close(); return }
+        clearRefusal()
         // The newest browser wins: a relaunched one replaces the copy it was.
         drop(self.connection)
         self.connection = connection
@@ -115,6 +127,20 @@ final class BrowserLinkService: BrowserLinkServing {
         } ended: { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.drop(connection) } }
         }
+    }
+
+    private func refused(_ peer: pid_t, listening: Int) {
+        guard listener != nil, self.listening == listening else { return }
+        if !loggedRefusal {
+            loggedRefusal = true
+            log.error("Refused a connection from process \(peer, privacy: .public): it is not a Sliccy Browser that Sliccy can confirm")
+        }
+        if connection == nil, !showsRefusal { showsRefusal = true }
+    }
+
+    private func clearRefusal() {
+        loggedRefusal = false
+        if showsRefusal { showsRefusal = false }
     }
 
     private func take(_ line: Data, from connection: BrowserLinkConnection) {

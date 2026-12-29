@@ -11,11 +11,15 @@ browser opens no port of its own: it dials Sliccy, and Sliccy serves it on loopb
 | --- | --- |
 | App group | `S8LB56P782.ai.sliccy`, in both apps' entitlements |
 | Socket | `cdp.sock` in the group's container, which Sliccy listens on |
-| Browser | must run as this user and meet `anchor apple generic and certificate leaf[subject.OU] = "S8LB56P782" and identifier "ai.sliccy.browser"` |
-| Sliccy | the browser checks it meets the same requirement for `ai.sliccy.mac` |
+| Browser | must run as this user and meet `anchor apple generic and identifier "ai.sliccy.browser" and (certificate leaf[subject.OU] = "S8LB56P782" or (certificate leaf[field.1.2.840.113635.100.6.1.25.1] exists or certificate leaf[field.1.2.840.113635.100.6.1.9] exists) and entitlement["com.apple.developer.team-identifier"] = "S8LB56P782")` |
+| Sliccy | the browser checks it meets `anchor apple generic and certificate leaf[subject.OU] = "S8LB56P782" and identifier "ai.sliccy.mac"` |
 
 Each side checks the other from the connection's audit token before it reads or
-writes a line. Sliccy posts the distributed notification
+writes a line. The Browser row's three certificate cases are our team's signature,
+TestFlight and the App Store; Apple signs the last two, so those must also name our team
+in their entitlements. When Sliccy refuses a connection while no browser is
+connected, Settings › General › Sliccy Browser says so until a browser is accepted or
+the link is turned off. Sliccy posts the distributed notification
 `ai.sliccy.mac.devtools-link.listening` when it starts listening, so a waiting browser
 dials at once; otherwise the browser retries, from one second up to 30. A browser
 that connects replaces the one before it. Only release builds get the app group, so

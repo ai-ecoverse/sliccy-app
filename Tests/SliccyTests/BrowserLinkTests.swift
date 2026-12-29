@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Observation
 import Security
 import Testing
 @testable import Sliccy
@@ -92,12 +93,10 @@ import Testing
     }
 
     /// Turning the link off while the port opens leaves no port listening.
-    @Test func stoppingWhileThePortOpensCancelsIt() async throws {
+    @Test(.timeLimit(.minutes(1))) func stoppingWhileThePortOpensCancelsIt() async throws {
         let link = IdleLink()
         let endpoint = BrowserLinkEndpoint(link: link)
-        let starting = Task { try await endpoint.start() }
-        for _ in 0..<100 where endpoint.pending == nil { await Task.yield() }
-        try #require(endpoint.pending != nil)
+        let starting = try await Self.opening(endpoint)
         endpoint.stop()
         await #expect(throws: CancellationError.self) { try await starting.value }
         #expect(endpoint.port == nil)
@@ -107,19 +106,131 @@ import Testing
         endpoint.stop()
     }
 
-    @Test func restartingWhileThePortOpensGetsAPortOfItsOwn() async throws {
+    @Test(.timeLimit(.minutes(1))) func restartingWhileThePortOpensGetsAPortOfItsOwn() async throws {
         let link = IdleLink()
         let endpoint = BrowserLinkEndpoint(link: link)
         defer { endpoint.stop() }
-        let stopped = Task { try await endpoint.start() }
-        for _ in 0..<100 where endpoint.pending == nil { await Task.yield() }
-        try #require(endpoint.pending != nil)
+        let stopped = try await Self.opening(endpoint)
         endpoint.stop()
         let restarted = Task { try await endpoint.start() }
         await #expect(throws: CancellationError.self) { try await stopped.value }
         let joined = try await endpoint.start()
         #expect(try await restarted.value == joined)
         #expect(endpoint.port == joined)
+    }
+
+    @Test func browserRequirementParsesAndRefusesOtherPrograms() throws {
+        var requirement: SecRequirement?
+        #expect(SecRequirementCreateWithString(BrowserLinkWire.browserRequirement as CFString, [], &requirement) == errSecSuccess)
+        var code: SecCode?
+        #expect(SecCodeCopySelf([], &code) == errSecSuccess)
+        let parsed = try #require(requirement)
+        let own = try #require(code)
+        #expect(SecCodeCheckValidity(own, [], parsed) == errSecCSReqFailed)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func refusedConnectionShowsUntilABrowserIsAccepted() async throws {
+        let (service, directory) = try Self.service()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        service.start()
+        defer { service.stop() }
+        let path = directory.appendingPathComponent("cdp.sock").path
+        let waiting = service.status
+
+        try await Self.refusedPeer(path: path)
+        await Self.when { service.status != waiting }
+        #expect(service.status.hasPrefix("Sliccy refused a connection because it couldn’t confirm that it came from Sliccy Browser."))
+
+        service.setOn(false)
+        #expect(service.status.hasPrefix("Off."))
+        while FileManager.default.fileExists(atPath: path) {
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+        service.setOn(true)
+        #expect(service.status == waiting)
+
+        try await Self.refusedPeer(path: path)
+        await Self.when { service.status != waiting }
+        let browser = try FakeBrowser(path: path)
+        defer { browser.close() }
+        await Self.when { service.status == waiting }
+        browser.send(Self.hello)
+        await Self.when { service.socketURL != nil }
+        #expect(service.status == "Crest (WebKit) is connected at \(try #require(service.socketURL)).")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func refusalLeavesTheConnectedBrowserAlone() async throws {
+        let (service, directory) = try Self.service()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        service.start()
+        defer { service.stop() }
+        let path = directory.appendingPathComponent("cdp.sock").path
+        let waiting = service.status
+        let browser = try FakeBrowser(path: path)
+        browser.send(Self.hello)
+        await Self.when { service.socketURL != nil }
+        let connected = service.status
+        let socketURL = try #require(service.socketURL.flatMap(URL.init(string:)))
+
+        try await Self.refusedPeer(path: path)
+        #expect(service.status == connected)
+
+        let client = URLSession.shared.webSocketTask(with: socketURL)
+        client.resume()
+        defer { client.cancel() }
+        try await client.send(.string("{}"))
+        #expect(try await browser.line() == #"{"open":{"channel":1}}"#)
+        let message = try JSONDecoder().decode(BrowserLinkCommand.self, from: Data(try await browser.line().utf8))
+        #expect(message == .message(channel: 1, text: "{}"))
+        #expect(service.status == connected)
+
+        browser.close()
+        await Self.when { service.browser == nil }
+        #expect(service.status == waiting)
+    }
+
+    private static let hello = #"{"hello":{"version":1,"product":"Crest (WebKit)","userAgent":"Crest","protocolVersion":"1.3"}}"#
+
+    private static func service() throws -> (BrowserLinkService, URL) {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("bl-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let defaults = try #require(UserDefaults(suiteName: "BrowserLinkTests-\(UUID().uuidString)"))
+        return (BrowserLinkService(socketPath: directory.appendingPathComponent("cdp.sock").path,
+                                   browserRequirement: try ownRequirement(), profilesDirectory: directory, defaults: defaults), directory)
+    }
+
+    private static func when(_ condition: @escaping @MainActor @Sendable () -> Bool) async {
+        for await met in Observations(condition) where met { return }
+    }
+
+    private static func refusedPeer(path: String) async throws {
+        let peer = Process()
+        peer.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
+        peer.arguments = ["-d", "-U", path]
+        peer.standardInput = FileHandle.nullDevice
+        peer.standardOutput = FileHandle.nullDevice
+        peer.standardError = FileHandle.nullDevice
+        try await withCheckedThrowingContinuation { (exited: CheckedContinuation<Void, Error>) in
+            peer.terminationHandler = { _ in exited.resume() }
+            do { try peer.run() } catch {
+                peer.terminationHandler = nil
+                exited.resume(throwing: error)
+            }
+        }
+    }
+
+    private static func opening(_ endpoint: BrowserLinkEndpoint) async throws -> Task<UInt16, any Error> {
+        while true {
+            let starting = Task { try await endpoint.start() }
+            while endpoint.pending == nil, endpoint.port == nil {
+                try Task.checkCancellation()
+                await Task.yield()
+            }
+            if endpoint.pending != nil { return starting }
+            _ = try await starting.value
+            endpoint.stop()
+        }
     }
 
     private static func ownRequirement() throws -> String {
