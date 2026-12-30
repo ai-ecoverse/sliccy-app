@@ -1,5 +1,7 @@
 # Sliccy
 
+![Sliccy, a felt ice-cream cone, pulls the launch lever of a rocket whose nose is a waffle cone](https://raw.githubusercontent.com/ai-ecoverse/sliccy-app/main/docs/hero.webp)
+
 A native macOS 26 launcher for managing SLICC instances and their access, built
 with SwiftUI and AppKit. The unified entitlement view prioritizes running agents, model assignments,
 shared credential metadata and screen access. Transcripts and prompt composition
