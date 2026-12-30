@@ -24,8 +24,8 @@ struct RelaunchResumeTests {
     }
 
     private func endpoint(profile: String) -> CLIBrowserEndpoint {
-        profile == "six" ? .init(cdp: "http://127.0.0.1:9222", userDataDir: "/tmp/Slicc/profiles/browser-coding-agent-chrome", six: true)
-                         : .init(cdp: "http://127.0.0.1:9223", userDataDir: LocalBrowserChoice.profilesDirectory.appendingPathComponent(profile).path)
+        profile == "six" ? .init(cdp: "http://127.0.0.1:1", userDataDir: "/tmp/Slicc/profiles/browser-coding-agent-chrome", six: true)
+                         : .init(cdp: "http://127.0.0.1:1", userDataDir: LocalBrowserChoice.profilesDirectory.appendingPathComponent(profile).path)
     }
 
     /// No processes left over.
@@ -43,6 +43,19 @@ struct RelaunchResumeTests {
         let endpoints = open.map { $0.map(endpoint) }
         store.listBrowsers = { _, _ in endpoints }
         return store
+    }
+
+    private func reconnectWaiting(_ store: WorkspaceStore, _ id: UUID) async throws {
+        let (lookups, looked) = AsyncStream<Void>.makeStream()
+        let facts = store.relaunchSystem.facts
+        store.relaunchSystem.facts = { pid in
+            looked.yield()
+            return facts(pid)
+        }
+        store.reconnect(id)
+        var seen = lookups.makeAsyncIterator()
+        for _ in 0..<2 { _ = await seen.next() }
+        try Task.checkCancellation()
     }
 
     private func settle(_ store: WorkspaceStore, _ ids: [UUID]) async {
@@ -95,7 +108,7 @@ struct RelaunchResumeTests {
         await settle(new, [linked.id, reconnecting.id, far.id])
     }
 
-    @Test func aCrashLeavesTheLastSavedLinksAndOrphanedCLIsAreDetached() async throws {
+    @Test(.timeLimit(.minutes(1))) func aCrashLeavesTheLastSavedLinksAndOrphanedCLIsAreDetached() async throws {
         let (defaults, domain) = try defaults()
         defer { defaults.removePersistentDomain(forName: domain) }
         let linked = local("Linked", .connected, profile: "six")
@@ -148,8 +161,7 @@ struct RelaunchResumeTests {
         // Still running, so it stays known: Connect waits for it rather than overlapping it.
         #expect(new.inheritedProcesses[stuck.id] == [foreign])
         #expect(new.inheritedProcesses[linked.id] == nil)
-        new.reconnect(stuck.id)
-        try await Task.sleep(for: .milliseconds(300))
+        try await reconnectWaiting(new, stuck.id)
         #expect(new.session(stuck.id)?.connection == .connecting)
         #expect(new.liveProcesses[stuck.id] == nil)
         new.disconnect(stuck.id)
@@ -274,7 +286,7 @@ struct RelaunchResumeTests {
         #expect(new.relaunching.isEmpty)
     }
 
-    @Test func disconnectCancelsOnlyThatSessionsResume() async throws {
+    @Test(.timeLimit(.minutes(1))) func disconnectCancelsOnlyThatSessionsResume() async throws {
         let (defaults, domain) = try defaults()
         defer { defaults.removePersistentDomain(forName: domain) }
         let first = local("First", .connected, profile: "six")
@@ -294,15 +306,14 @@ struct RelaunchResumeTests {
         // Still exiting on its own, with this process as parent: never signalled.
         system.facts = { _ in exit.lock.withLock { exit.exited } ? nil : .init(started: 1_000, parent: getpid(), uid: getuid()) }
         new.relaunchSystem = system
-        let task = try #require(new.resumeAfterRelaunch(graceWait: .zero, detachWait: .seconds(5)))
+        let task = try #require(new.resumeAfterRelaunch(graceWait: .zero, detachWait: .seconds(50)))
         new.reconnect(first.id)
         #expect(new.liveTokens[first.id] == nil)
         new.disconnect(first.id)
         #expect(!new.reconfiguring.contains(first.id))
         #expect(WorkspaceStore.loadRelaunchLinks(defaults)?.links.map(\.id) == [second.id])
         // Connect right away waits for the inherited CLI, as it does for one of its own.
-        new.reconnect(first.id)
-        try await Task.sleep(for: .milliseconds(300))
+        try await reconnectWaiting(new, first.id)
         #expect(new.session(first.id)?.connection == .connecting)
         #expect(new.liveProcesses[first.id] == nil)
         exit.lock.withLock { exit.exited = true }
@@ -350,7 +361,7 @@ struct RelaunchResumeTests {
         #expect(WorkspaceStore.loadRelaunchLinks(defaults)?.links.map(\.id) == [linked.id])
     }
 
-    @Test func aRealLinkIsRecordedWithItsProcessAndLinksAgainAfterAQuit() async throws {
+    @Test(.timeLimit(.minutes(1))) func aRealLinkIsRecordedWithItsProcessAndLinksAgainAfterAQuit() async throws {
         let (defaults, domain) = try defaults()
         defer { defaults.removePersistentDomain(forName: domain) }
         let dir = FileManager.default.temporaryDirectory.appending(path: "sliccy-relaunch-\(UUID().uuidString)")
@@ -381,10 +392,7 @@ struct RelaunchResumeTests {
         // Stop every child even when an expectation below throws, so none outlives the test.
         defer { first.shutdown() }
         let id = first.createLocalBrowser(name: "Work", profile: "work")
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while first.session(id)?.connection != .connected, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await when { first.session(id)?.connection != .connecting }
         #expect(first.session(id)?.connection == .connected)
         let pid = try #require(first.liveProcesses[id]?.runningPID)
         let recorded = try #require(WorkspaceStore.loadRelaunchLinks(defaults))
@@ -395,13 +403,10 @@ struct RelaunchResumeTests {
         // The default system: real process identities and the CLI's browser list.
         let second = WorkspaceStore(defaults: defaults)
         defer { second.shutdown() }
-        let task = try #require(second.resumeAfterRelaunch(graceWait: .seconds(2), detachWait: .seconds(5)))
+        let task = try #require(second.resumeAfterRelaunch(graceWait: .seconds(20), detachWait: .seconds(20)))
         await task.value
         #expect(!RelaunchSystem().isRunning(try #require(recorded.links.first?.processes.first)))
-        let relinked = ContinuousClock.now.advanced(by: .seconds(10))
-        while second.session(id)?.connection != .connected, ContinuousClock.now < relinked {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await when { second.session(id)?.connection != .connecting }
         #expect(second.session(id)?.connection == .connected)
         #expect(second.session(id)?.entries.last?.text == "Reconnected after Sliccy restarted.")
         #expect(second.relaunchFailed.isEmpty)
@@ -410,7 +415,7 @@ struct RelaunchResumeTests {
         #expect(runs.split(separator: "\n") == ["chrome", "cdp:127.0.0.1:9"])
     }
 
-    @Test func aRelinkAfterARestartAsksForCapabilitiesOnce() async throws {
+    @Test(.timeLimit(.minutes(1))) func aRelinkAfterARestartAsksForCapabilitiesOnce() async throws {
         let (defaults, domain) = try defaults()
         defer { defaults.removePersistentDomain(forName: domain) }
         let dir = FileManager.default.temporaryDirectory.appending(path: "sliccy-relaunch-\(UUID().uuidString)")
@@ -443,16 +448,13 @@ struct RelaunchResumeTests {
         store.relaunchSystem = system
         let task = try #require(store.resumeAfterRelaunch(graceWait: .zero, detachWait: .zero))
         await task.value
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while store.session(work.id)?.connection != .connected, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await when { store.session(work.id)?.connection != .connecting }
         #expect(store.session(work.id)?.connection == .connected)
         let calls = try String(contentsOf: dir.appending(path: "calls"), encoding: .utf8).split(separator: "\n")
         #expect(calls == ["capabilities", "browsers", "browsers", "--browser"])
     }
 
-    @Test func aNewSessionIsSavedWithItsCLIBeforeItsFirstEvent() async throws {
+    @Test(.timeLimit(.minutes(1))) func aNewSessionIsSavedWithItsCLIBeforeItsFirstEvent() async throws {
         let (defaults, domain) = try defaults()
         defer { defaults.removePersistentDomain(forName: domain) }
         let dir = FileManager.default.temporaryDirectory.appending(path: "sliccy-relaunch-\(UUID().uuidString)")
@@ -473,9 +475,7 @@ struct RelaunchResumeTests {
         let store = WorkspaceStore(defaults: defaults)
         defer { store.shutdown() }
         let id = store.createLocalBrowser(name: "New", profile: "work")
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while store.liveProcesses[id]?.runningPID == nil || WorkspaceStore.loadRelaunchLinks(defaults) == nil,
-              ContinuousClock.now < deadline {
+        while store.liveProcesses[id]?.runningPID == nil || WorkspaceStore.loadRelaunchLinks(defaults) == nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         let pid = try #require(store.liveProcesses[id]?.runningPID)
@@ -486,10 +486,12 @@ struct RelaunchResumeTests {
         #expect(next.pendingRelaunch?.links.map(\.id) == [id])
     }
 
-    @Test func processIdentityRejectsAReusedPID() async throws {
+    @Test(.timeLimit(.minutes(1))) func processIdentityRejectsAReusedPID() async throws {
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/bin/sleep")
         child.arguments = ["30"]
+        let (exit, exited) = AsyncStream<Void>.makeStream()
+        child.terminationHandler = { _ in exited.finish() }
         try child.run()
         defer { if child.isRunning { child.terminate() } }
         let identity = try #require(CLIProcessIdentity.current(child.processIdentifier))
@@ -499,9 +501,8 @@ struct RelaunchResumeTests {
         #expect(!system.isOrphan(identity))
         #expect(!system.isRunning(.init(pid: identity.pid, started: identity.started + 1)))
         child.terminate()
-        // Poll: waitUntilExit would block the main actor, and every test on it, until the child exits.
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while system.isRunning(identity), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        for await _ in exit {}
+        try Task.checkCancellation()
         #expect(!system.isRunning(identity))
         #expect(CLIProcessIdentity.current(-1) == nil)
     }

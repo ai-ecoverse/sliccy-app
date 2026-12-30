@@ -64,17 +64,19 @@ struct FaviconTests {
     }
 
     @Test func downloadsStopAtTheLimit() async throws {
-        let cancelled = Requests()
+        let (cancelled, cancel) = AsyncStream<String>.makeStream()
         let big = AsyncStream<UInt8> { continuation in
             for _ in 0..<(FaviconCache.downloadLimit + 10) { continuation.yield(0) }
             continuation.finish()
         }
         var refused = false
-        do { _ = try await FaviconCache.collect(big, limit: FaviconCache.downloadLimit) { Task { await cancelled.add("cancel") } } }
+        do { _ = try await FaviconCache.collect(big, limit: FaviconCache.downloadLimit) { cancel.yield("cancel") } }
         catch is FaviconCache.TooLarge { refused = true }
         #expect(refused)
-        for _ in 0..<100 where await cancelled.all.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(await cancelled.all == ["cancel"])
+        cancel.finish()
+        var cancels: [String] = []
+        for await each in cancelled { cancels.append(each) }
+        #expect(cancels == ["cancel"])
         let small = AsyncStream<UInt8> { continuation in
             for byte in Self.png { continuation.yield(byte) }
             continuation.finish()
@@ -83,7 +85,7 @@ struct FaviconTests {
         #expect(collected == Self.png)
     }
 
-    @Test func remoteTabsSkipLocalAndPrivateHosts() async throws {
+    @Test(.timeLimit(.minutes(1))) func remoteTabsSkipLocalAndPrivateHosts() async throws {
         for host in ["localhost", "app.localhost", "printer.local", "intranet", "127.0.0.1", "10.1.2.3", "172.20.0.1",
                      "192.168.1.5", "169.254.1.1", "100.100.1.1", "0.0.0.0", "[::1]", "fd00::1", "fe80::1", "nas.home.arpa"] {
             #expect(FaviconCache.isPrivate(host: host), "\(host)")
@@ -96,9 +98,11 @@ struct FaviconTests {
             await requests.add(url.absoluteString)
             return (Self.png, Self.response(url, 200))
         }
-        #expect(cache.image(for: "http://192.168.1.5/admin", allowPrivate: false) == nil)
-        #expect(cache.image(for: "https://a.test/", allowPrivate: false) == nil)
-        for _ in 0..<100 where cache.images.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        try await settled {
+            #expect(cache.image(for: "http://192.168.1.5/admin", allowPrivate: false) == nil)
+            #expect(cache.image(for: "https://a.test/", allowPrivate: false) == nil)
+        }
+        #expect(!cache.images.isEmpty)
         let seen = await requests.all
         #expect(seen == ["https://a.test/favicon.ico"])
     }
@@ -152,16 +156,17 @@ struct FaviconTests {
         #expect(try await !FaviconCache.resolvesToPrivate("8.8.8.8"))
     }
 
-    @Test func eachOriginIsFetchedOnceAndShared() async throws {
+    @Test(.timeLimit(.minutes(1))) func eachOriginIsFetchedOnceAndShared() async throws {
         let requests = Requests()
         let cache = FaviconCache { url, _ in
             await requests.add(url.absoluteString)
             return (Self.png, Self.response(url, 200))
         }
-        #expect(cache.image(for: "https://a.test/one") == nil)
-        #expect(cache.image(for: "https://a.test/two") == nil)
-        #expect(cache.image(for: "about:blank") == nil)
-        for _ in 0..<100 where cache.images.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        try await settled {
+            #expect(cache.image(for: "https://a.test/one") == nil)
+            #expect(cache.image(for: "https://a.test/two") == nil)
+            #expect(cache.image(for: "about:blank") == nil)
+        }
         #expect(cache.image(for: "https://a.test/three") != nil)
         let seen = await requests.all
         #expect(seen == ["https://a.test/favicon.ico"])

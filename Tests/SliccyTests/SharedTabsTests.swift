@@ -221,7 +221,7 @@ struct SharedTabsTests {
         #expect(sync.devices.map(\.platform) == ["mac", "mac-browser"])
     }
 
-    @Test(.timeLimit(.minutes(1))) func aFailedSendNamesTheDeviceAsTheMenuDoes() async {
+    @Test(.timeLimit(.minutes(1))) func aFailedSendNamesTheDeviceAsTheMenuDoes() async throws {
         let sync = SharedTabsSync(transport: InMemorySharedTabs(), deviceId: Self.mac, deviceName: "Mac")
         sync.apply(.received(devices: [device(1, "mac", "Studio", .now), device(2, "mac-browser", "Studio", .now)], requests: []))
         let store = WorkspaceStore(defaults: nil, sharedTabs: sync)
@@ -232,12 +232,11 @@ struct SharedTabsTests {
         store.localBrowserEndpoints[session.id] = "http://127.0.0.1:1"
         store.browserTabs[session.id] = .init(tabs: [BrowserTab(id: "T", title: "Blank", url: "about:blank")], loaded: true)
         store.browserTargets = { _ in [] }
-        store.sendTab("T", in: session.id, to: device(1, "mac", "Studio", .now).id)
-        while store.errorMessage == nil { await Task.yield() }
+        try await settled { store.sendTab("T", in: session.id, to: device(1, "mac", "Studio", .now).id) }
         #expect(store.errorMessage?.hasSuffix("sent to SLICC on Studio.") == true)
     }
 
-    @Test func aSentTabOpensOnceOnItsDeviceAndThenGoes() async throws {
+    @Test(.timeLimit(.minutes(1))) func aSentTabOpensOnceOnItsDeviceAndThenGoes() async throws {
         let zone = InMemorySharedTabsZone()
         let mac = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.mac, deviceName: "Mac")
         let pad = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.pad, deviceName: "iPad")
@@ -245,20 +244,19 @@ struct SharedTabsTests {
         mac.onRequest = { request in opened.append(request); return true }
         await mac.start()
         await pad.start()
-        #expect(await pad.send(url: "https://example.com/read", title: "Read", to: Self.mac, group: "instance"))
+        #expect(try await settled { await pad.send(url: "https://example.com/read", title: "Read", to: Self.mac, group: "instance") })
         #expect(await !pad.send(url: "file:///etc/hosts", title: "", to: Self.mac))
         #expect(await !pad.send(url: "https://example.com/", title: "", to: Self.pad))
         #expect(opened.map(\.payload.url) == ["https://example.com/read"])
         #expect(opened.first?.payload.group == "instance")
         #expect(opened.first?.payload.from == "iPad")
-        for _ in 0..<10 where !zone.records.isEmpty { await Task.yield() }
         #expect(zone.records.keys.allSatisfy { !$0.hasPrefix("request:") })
         // Delivered again by a fetch, it isn't opened twice.
-        await mac.refresh()
+        try await settled { await mac.refresh() }
         #expect(opened.count == 1)
     }
 
-    @Test func requestsNobodyTookExpireUnopened() async throws {
+    @Test(.timeLimit(.minutes(1))) func requestsNobodyTookExpireUnopened() async throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let zone = InMemorySharedTabsZone()
         let transport = InMemorySharedTabs(zone: zone)
@@ -268,8 +266,7 @@ struct SharedTabsTests {
         let old = SharedTabRequest(id: "5d1c9a1e-0000-4000-8000-000000000002", targetDevice: Self.mac, sourceDevice: Self.pad,
                                    createdAt: now - SharedTabs.requestTTL - 1, payload: .init(url: "https://example.com/", title: "", group: nil, from: "iPad"))
         transport.save(try SharedTabsCodec.requestRecord(old))
-        await mac.start()
-        for _ in 0..<10 where !zone.records.isEmpty { await Task.yield() }
+        try await settled { await mac.start() }
         #expect(opened == 0)
         #expect(zone.records.isEmpty)
     }
@@ -302,11 +299,7 @@ struct SharedTabsTests {
         #expect(SharedDeviceView.device(Destination.browsers.rawValue) == nil)
     }
 
-    private func settle(_ zone: InMemorySharedTabsZone, until done: () -> Bool) async {
-        for _ in 0..<50 where !done() { await Task.yield() }
-    }
-
-    @Test func aTabThatDidntOpenStaysInICloudAndOpensOnRetry() async throws {
+    @Test(.timeLimit(.minutes(1))) func aTabThatDidntOpenStaysInICloudAndOpensOnRetry() async throws {
         let zone = InMemorySharedTabsZone()
         let mac = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.mac, deviceName: "Mac")
         let pad = SharedTabsSync(transport: InMemorySharedTabs(zone: zone), deviceId: Self.pad, deviceName: "iPad")
@@ -314,21 +307,19 @@ struct SharedTabsTests {
         var attempts = 0
         mac.onRequest = { _ in attempts += 1; return opens }
         await mac.start()
-        #expect(await pad.send(url: "https://example.com/later", title: "Later", to: Self.mac))
-        await settle(zone) { attempts == 1 }
-        for _ in 0..<10 { await Task.yield() }
+        #expect(try await settled { await pad.send(url: "https://example.com/later", title: "Later", to: Self.mac) })
         #expect(attempts == 1)
         // A failed open doesn't acknowledge delivery: the request stays for a retry.
         #expect(zone.records.keys.contains { $0.hasPrefix("request:") })
         opens = true
-        mac.retryPending()
-        await settle(zone) { !zone.records.keys.contains { $0.hasPrefix("request:") } }
+        try await settled { mac.retryPending() }
         #expect(attempts == 2)
         #expect(!zone.records.keys.contains { $0.hasPrefix("request:") })
         // Once opened, it isn't offered again.
-        mac.retryPending()
-        await mac.refresh()
-        for _ in 0..<10 { await Task.yield() }
+        try await settled {
+            mac.retryPending()
+            await mac.refresh()
+        }
         #expect(attempts == 2)
     }
 
@@ -352,7 +343,7 @@ struct SharedTabsTests {
         session.usesLiveRuntime = true
         session.localBrowserProfile = "Default"
         store.sessions = [session]
-        store.localBrowserEndpoints[session.id] = "http://127.0.0.1:9222"
+        store.localBrowserEndpoints[session.id] = "http://127.0.0.1:1"
         store.browserTabs[session.id] = .init(tabs: [BrowserTab(id: "T", title: "Search", url: "https://example.com/search?q=…")], loaded: true)
         var query = "one"
         store.browserTargets = { _ in [BrowserTabClient.Target(id: "T", type: "page", url: "https://example.com/search?q=\(query)")] }
