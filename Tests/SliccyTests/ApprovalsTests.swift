@@ -210,14 +210,13 @@ struct ApprovalsTests {
         let item = try #require(store.approvals[id]?.items.first)
         store.decide(item.id, answer: answer, for: id)
         #expect(store.approvals[id]?.deciding.contains(item.id) == true)
-        let deadline = Date().addingTimeInterval(10)
-        while store.approvals[id]?.deciding.isEmpty == false, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        try await when { store.approvals[id]?.deciding.isEmpty != false }
         #expect(String(decoding: try Data(contentsOf: dir.appending(path: "stdin")), as: UTF8.self) == secret + "\n")
         #expect(String(decoding: try Data(contentsOf: dir.appending(path: "args")), as: UTF8.self) == "-\ndecide\n--json\n--\n\(item.id)\n\(answer.rawValue)\n")
         return (store.approvals[id], dir)
     }
 
-    @Test func watcherStreamsSnapshotsAndExplainsPermission() async throws {
+    @Test(.timeLimit(.minutes(1))) func watcherStreamsSnapshotsAndExplainsPermission() async throws {
         let fixture = Bundle.module.resourceURL!.appending(path: "Fixtures/approvals.ndjson")
         let (path, dir) = try fakeCLI(status: 3, stderr: "slicc approvals: not allowed", stdout: fixture)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -229,36 +228,37 @@ struct ApprovalsTests {
         store.approvalsSupported.insert(id)
         store.startApprovals(id)
         #expect(store.approvalProcesses[id] != nil)
-        let deadline = Date().addingTimeInterval(10)
-        while store.approvalProcesses[id] != nil, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        let watching = try #require(store.approvalTasks[id])
+        await watching.value
+        #expect(store.approvalProcesses[id] == nil)
         #expect(String(decoding: try Data(contentsOf: dir.appending(path: "args")), as: UTF8.self) == "-\napprovals\n--json\n--watch\n")
         #expect(store.approvals[id]?.received == true)
         #expect(store.approvals[id]?.active == false)
         #expect(store.approvals[id]?.message?.contains("Linked devices") == true)
     }
 
-    @Test func decideWaitsForTheAnswer() async throws {
+    @Test(.timeLimit(.minutes(1))) func decideWaitsForTheAnswer() async throws {
         let (queue, dir) = try await decided(status: 0, stderr: "slicc: denied it and stopped the turn", line: #"{"schema":1,"event":"decided","id":"x","answer":"stop"}"#, answer: .stop)
         defer { try? FileManager.default.removeItem(at: dir) }
         #expect(queue?.answered.count == 1)
         #expect(queue?.refusals.isEmpty == true)
     }
 
-    @Test func refusalShowsTheAgentSentence() async throws {
+    @Test(.timeLimit(.minutes(1))) func refusalShowsTheAgentSentence() async throws {
         let (queue, dir) = try await decided(status: 1, stderr: "stderr is not read", line: #"{"schema":1,"event":"error","message":"This request was already answered.","code":"EINVAL","retryable":false}"#)
         defer { try? FileManager.default.removeItem(at: dir) }
         #expect(queue?.answered.isEmpty == true)
         #expect(queue?.refusals.values.first == "This request was already answered.")
     }
 
-    @Test func exitWithoutDecidedIsNotAnAnswer() async throws {
+    @Test(.timeLimit(.minutes(1))) func exitWithoutDecidedIsNotAnAnswer() async throws {
         let (queue, dir) = try await decided(status: 0, stderr: "", line: nil)
         defer { try? FileManager.default.removeItem(at: dir) }
         #expect(queue?.answered.isEmpty == true)
         #expect(queue?.refusals.values.first?.contains("didn’t confirm") == true)
     }
 
-    @Test func permissionRefusalExplainsLinkedDevices() async throws {
+    @Test(.timeLimit(.minutes(1))) func permissionRefusalExplainsLinkedDevices() async throws {
         let (queue, dir) = try await decided(status: 3, stderr: "slicc decide: not allowed", line: #"{"schema":1,"event":"error","message":"not allowed","code":"EACCES","retryable":false}"#)
         defer { try? FileManager.default.removeItem(at: dir) }
         #expect(queue?.refusals.values.first?.contains("Linked devices") == true)

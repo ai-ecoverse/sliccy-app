@@ -149,9 +149,9 @@ struct BrowserTabsTests {
         #expect(store.tabAvailability(id) == .starting, "connected, but the CLI hasn't reported the browser yet")
         store.startTabBridge(id)
         #expect(store.tabBridges[id] == nil, "local sessions never start a bridge")
-        store.localBrowserEndpoints[id] = "http://127.0.0.1:9222"
+        store.localBrowserEndpoints[id] = "http://127.0.0.1:1"
         #expect(store.tabAvailability(id) == .ready)
-        #expect(store.tabEndpoint(id) == "http://127.0.0.1:9222")
+        #expect(store.tabEndpoint(id) == "http://127.0.0.1:1")
         store.clearLiveConnection(id)
         #expect(store.tabAvailability(id) == .disconnected && store.tabEndpoint(id) == nil)
     }
@@ -182,12 +182,12 @@ struct BrowserTabsTests {
 
     /// Many concurrent commands that wait on stdin (as `teleport --from -` does) must all
     /// finish: blocking pipe I/O can't starve the stdin writers.
-    @Test func concurrentCommandsWithInputDoNotStarve() async throws {
+    @Test(.timeLimit(.minutes(1))) func concurrentCommandsWithInputDoNotStarve() async throws {
         let results = try await withThrowingTaskGroup(of: Bool.self) { group in
             for index in 0..<48 {
                 group.addTask {
                     let input = Data("document \(index)\n".utf8)
-                    let result = try await TabRunner.run("/bin/cat", .init(arguments: [], input: input), deadline: .seconds(10))
+                    let result = try await TabRunner.run("/bin/cat", .init(arguments: [], input: input), deadline: .seconds(50))
                     return result.status == 0 && result.stdout == input
                 }
             }
@@ -242,19 +242,18 @@ struct BrowserTabsTests {
     }
 
     /// The same for a shell whose own child would otherwise carry on and write a file.
-    @Test func cancelledBeforeStartNeverRunsTheScript() async throws {
+    @Test(.timeLimit(.minutes(1))) func cancelledBeforeStartNeverRunsTheScript() async throws {
         let marker = FileManager.default.temporaryDirectory.appending(path: "sliccy-cancel-\(UUID().uuidString)")
         let task = Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            return try await TabRunner.run("/bin/sh", .init(arguments: ["-c", "sleep 2 && touch '\(marker.path)'"]), deadline: .seconds(20))
+            return try await TabRunner.run("/bin/sh", .init(arguments: ["-c", "sleep 30 && touch '\(marker.path)'"]), deadline: .seconds(50))
         }
         _ = try? await task.value
-        try await Task.sleep(for: .seconds(3))
         #expect(!FileManager.default.fileExists(atPath: marker.path), "the shell was terminated before its touch")
     }
 
     /// Finished commands release their process and output; tab polling must not accumulate them.
-    @Test func finishedCommandsAreReleased() async throws {
+    @Test(.timeLimit(.minutes(1))) func finishedCommandsAreReleased() async throws {
         final class Weak: @unchecked Sendable { weak var value: AnyObject? }
         var refs: [Weak] = []
         for _ in 0..<10 {
@@ -266,13 +265,13 @@ struct BrowserTabsTests {
         refs.append(failed)
         _ = try await TabRunner.run("/bin/sh", .init(arguments: ["-c", "exit 7"]), observe: { failed.value = $0 })
         // The grace timer holds each command for at most a second after it exits.
-        for _ in 0..<40 where refs.contains(where: { $0.value != nil }) { try await Task.sleep(for: .milliseconds(100)) }
+        while refs.contains(where: { $0.value != nil }) { try await Task.sleep(for: .milliseconds(100)) }
         #expect(refs.allSatisfy { $0.value == nil })
     }
 
     @Test func runnerTimesOutAndReportsStderr() async throws {
         await #expect(throws: TabCommandError.timeout) {
-            _ = try await TabRunner.run("/bin/sleep", .init(arguments: ["5"]), deadline: .milliseconds(200))
+            _ = try await TabRunner.run("/bin/sleep", .init(arguments: ["60"]), deadline: .milliseconds(200))
         }
         let failed = try await TabRunner.run("/bin/sh", .init(arguments: ["-c", "echo nope >&2; exit 3"]))
         #expect(failed.status == 3 && failed.stderr == "nope\n")

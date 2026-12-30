@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import Observation
 import Security
 import Testing
 @testable import Sliccy
@@ -51,7 +50,7 @@ import Testing
 
     /// A browser on the socket said hello; a program on this Mac discovers it, opens
     /// the browser socket, and its messages and the browser's answers cross the link.
-    @Test func programsReachTheConnectedBrowser() async throws {
+    @Test(.timeLimit(.minutes(1))) func programsReachTheConnectedBrowser() async throws {
         let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("bl-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -64,7 +63,7 @@ import Testing
 
         let browser = try FakeBrowser(path: directory.appendingPathComponent("cdp.sock").path)
         browser.send(#"{"hello":{"version":1,"product":"Crest (WebKit)","userAgent":"Crest","protocolVersion":"1.3"}}"#)
-        try await until { service.socketURL != nil }
+        try await when { service.socketURL != nil }
         let socketURL = try #require(service.socketURL.flatMap(URL.init(string:)))
 
         let registered = try String(contentsOf: directory.appendingPathComponent("sliccy-browser/DevToolsActivePort"), encoding: .utf8)
@@ -88,7 +87,7 @@ import Testing
 
         // The browser goes: its registration goes with it.
         browser.close()
-        try await until { service.browser == nil }
+        try await when { service.browser == nil }
         #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("sliccy-browser/DevToolsActivePort").path))
     }
 
@@ -138,7 +137,7 @@ import Testing
         let waiting = service.status
 
         try await Self.refusedPeer(path: path)
-        await Self.when { service.status != waiting }
+        try await when { service.status != waiting }
         #expect(service.status.hasPrefix("Sliccy refused a connection because it couldn’t confirm that it came from Sliccy Browser."))
 
         service.setOn(false)
@@ -151,12 +150,12 @@ import Testing
         #expect(service.status == waiting)
 
         try await Self.refusedPeer(path: path)
-        await Self.when { service.status != waiting }
+        try await when { service.status != waiting }
         let browser = try FakeBrowser(path: path)
         defer { browser.close() }
-        await Self.when { service.status == waiting }
+        try await when { service.status == waiting }
         browser.send(Self.hello)
-        await Self.when { service.socketURL != nil }
+        try await when { service.socketURL != nil }
         #expect(service.status == "Crest (WebKit) is connected at \(try #require(service.socketURL)).")
     }
 
@@ -169,7 +168,7 @@ import Testing
         let waiting = service.status
         let browser = try FakeBrowser(path: path)
         browser.send(Self.hello)
-        await Self.when { service.socketURL != nil }
+        try await when { service.socketURL != nil }
         let connected = service.status
         let socketURL = try #require(service.socketURL.flatMap(URL.init(string:)))
 
@@ -186,7 +185,7 @@ import Testing
         #expect(service.status == connected)
 
         browser.close()
-        await Self.when { service.browser == nil }
+        try await when { service.browser == nil }
         #expect(service.status == waiting)
     }
 
@@ -198,10 +197,6 @@ import Testing
         let defaults = try #require(UserDefaults(suiteName: "BrowserLinkTests-\(UUID().uuidString)"))
         return (BrowserLinkService(socketPath: directory.appendingPathComponent("cdp.sock").path,
                                    browserRequirement: try ownRequirement(), profilesDirectory: directory, defaults: defaults), directory)
-    }
-
-    private static func when(_ condition: @escaping @MainActor @Sendable () -> Bool) async {
-        for await met in Observations(condition) where met { return }
     }
 
     private static func refusedPeer(path: String) async throws {
@@ -244,11 +239,6 @@ import Testing
               SecRequirementCopyString(requirement, [], &text) == errSecSuccess, let text else { throw POSIXError(.EPERM) }
         return text as String
     }
-
-    private func until(_ condition: () -> Bool) async throws {
-        for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
-        try #require(condition())
-    }
 }
 
 private final class IdleLink: BrowserLinkServing {
@@ -283,7 +273,7 @@ private final class FakeBrowser: @unchecked Sendable {
     func line() async throws -> String {
         let fd = fd
         let start = pending
-        let (line, rest): (String, Data) = try await Task.detached {
+        let reading = Task.detached { () throws -> (String, Data) in
             var pending = start
             var buffer = [UInt8](repeating: 0, count: 4096)
             while true {
@@ -295,7 +285,8 @@ private final class FakeBrowser: @unchecked Sendable {
                 guard count > 0 else { throw POSIXError(.ECONNRESET) }
                 pending.append(contentsOf: buffer[0..<count])
             }
-        }.value
+        }
+        let (line, rest) = try await withTaskCancellationHandler { try await reading.value } onCancel: { shutdown(fd, SHUT_RDWR) }
         pending = rest
         return line
     }

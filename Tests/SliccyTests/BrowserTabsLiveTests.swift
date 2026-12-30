@@ -11,7 +11,7 @@ struct BrowserTabsLiveTests {
     nonisolated static let env = ProcessInfo.processInfo.environment
     nonisolated static let enabled = ["SLICCY_TABS_E2E_CLI", "SLICCY_TABS_E2E_A", "SLICCY_TABS_E2E_B", "SLICCY_TABS_E2E_SITE"].allSatisfy { env[$0] != nil }
 
-    @Test(.enabled(if: enabled)) func selectCloseAndTeleportBetweenTwoBrowsers() async throws {
+    @Test(.enabled(if: enabled), .timeLimit(.minutes(3))) func selectCloseAndTeleportBetweenTwoBrowsers() async throws {
         let cli = Self.env["SLICCY_TABS_E2E_CLI"]!, a = Self.env["SLICCY_TABS_E2E_A"]!, b = Self.env["SLICCY_TABS_E2E_B"]!
         let site = Self.env["SLICCY_TABS_E2E_SITE"]!
         let store = WorkspaceStore(preview: true, defaults: nil)
@@ -42,7 +42,7 @@ struct BrowserTabsLiveTests {
         store.refreshTabs(destination)
         try await until(store) { store.browserTabs[destination]?.loaded == true }
         #expect(store.teleportTab(.init(session: source, tab: one.id), to: destination))
-        try await until(store, seconds: 60) {
+        try await until(store) {
             store.browserTabs[source]?.tabs.contains { $0.id == one.id } == false &&
             store.browserTabs[destination]?.tabs.contains { $0.url.hasSuffix("/one") } == true
         }
@@ -55,15 +55,11 @@ struct BrowserTabsLiveTests {
         #expect(stored.contains("one"), "localStorage came along: \(stored)")
     }
 
-    private func until(_ store: WorkspaceStore, seconds: Double = 20, _ condition: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(seconds)
-        while !condition() {
-            guard Date() < deadline else {
-                let states = store.browserTabs.values.map { "\($0.tabs.map(\.url)) \($0.message ?? "-")" }
-                Issue.record(Comment(rawValue: "timed out: \(states)"))
-                throw CancellationError()
-            }
-            try await Task.sleep(for: .milliseconds(100))
+    private func until(_ store: WorkspaceStore, _ condition: @escaping @MainActor @Sendable () -> Bool) async throws {
+        do { try await when(condition) } catch {
+            let states = store.browserTabs.values.map { "\($0.tabs.map(\.url)) \($0.message ?? "-")" }
+            Issue.record(Comment(rawValue: "timed out: \(states)"))
+            throw error
         }
     }
 }

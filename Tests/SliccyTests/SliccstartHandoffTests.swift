@@ -274,7 +274,7 @@ struct SliccstartHandoffTests {
         #expect(!store.canEditLocalFolders(session.id))
     }
 
-    @Test func aLinkOffersTheFoldersAndReportsThemShared() async throws {
+    @Test(.timeLimit(.minutes(1))) func aLinkOffersTheFoldersAndReportsThemShared() async throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "sliccy-handoff-\(UUID().uuidString)")
         let shared = dir.appending(path: "kb")
         try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
@@ -287,7 +287,7 @@ struct SliccstartHandoffTests {
         if [ "$1" = capabilities ]; then cat '\(capabilities.path)'; exit 0; fi
         printf '%s\\n' "$@" > "\(dir.path)/args"
         printf '%s\\n' '\(linked)'
-        exec sleep 5
+        exec sleep 60
         """.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
 
@@ -296,10 +296,7 @@ struct SliccstartHandoffTests {
         let source = Preferences([SliccstartSettings.mountTableKey: "\(shared.path):/mnt/kb\n\(dir.path)/missing:/mnt/missing"])
         let id = try #require(store.handOffFromSliccstart(settings: { SliccstartSettings(reading: source) }))
         defer { store.shutdown() }
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while store.session(id)?.connection != .connected, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await when { store.session(id)?.connection != .connecting }
         #expect(store.session(id)?.connection == .connected)
         let args = try String(contentsOf: dir.appending(path: "args"), encoding: .utf8).split(separator: "\n").map(String.init)
         #expect(Array(args.prefix(4)) == ["--browser", "chrome", "--profile", "six"])

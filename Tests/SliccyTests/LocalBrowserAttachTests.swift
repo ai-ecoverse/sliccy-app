@@ -5,9 +5,9 @@ import Testing
 @MainActor
 struct LocalBrowserAttachTests {
     @Test func browserEndpointsMatchTheirProfile() throws {
-        let six = CLIBrowserEndpoint(cdp: "http://127.0.0.1:9222", userDataDir: "/tmp/Slicc/profiles/browser-coding-agent-chrome", six: true)
+        let six = CLIBrowserEndpoint(cdp: "http://127.0.0.1:1", userDataDir: "/tmp/Slicc/profiles/browser-coding-agent-chrome", six: true)
         let root = URL(fileURLWithPath: "/Users/someone/Library/Application Support/slicc/seven-profiles")
-        let work = CLIBrowserEndpoint(cdp: "http://127.0.0.1:9223", userDataDir: root.appendingPathComponent("work").path)
+        let work = CLIBrowserEndpoint(cdp: "http://127.0.0.1:1", userDataDir: root.appendingPathComponent("work").path)
         #expect(six.hosts(profile: "six"))
         #expect(six.hosts(profile: "six:9333"))
         #expect(!six.hosts(profile: "browser-coding-agent-chrome"))
@@ -67,20 +67,17 @@ struct LocalBrowserAttachTests {
         var listed = 0
         store.listBrowsers = { _, _ in listed += 1; return open }
         let id = store.createLocalBrowser(name: "Work", profile: profile)
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while store.session(id)?.connection != .connected, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await when { store.session(id)?.connection != .connecting }
         #expect(store.session(id)?.connection == .connected)
         let args = try String(contentsOf: dir.appending(path: "args"), encoding: .utf8).split(separator: "\n").map(String.init)
         return (args, listed)
     }
 
-    @Test func aProfileWhoseBrowserStayedOpenIsAttachedTo() async throws {
-        let open = CLIBrowserEndpoint(id: "cdp:127.0.0.1:9223", cdp: "http://127.0.0.1:9223",
+    @Test(.timeLimit(.minutes(1))) func aProfileWhoseBrowserStayedOpenIsAttachedTo() async throws {
+        let open = CLIBrowserEndpoint(id: "cdp:127.0.0.1:1", cdp: "http://127.0.0.1:1",
                                       userDataDir: LocalBrowserChoice.profilesDirectory.appendingPathComponent("work").path)
         let attached = try await link(profile: "work", open: [open])
-        #expect(Array(attached.args.prefix(4)) == ["--browser", "cdp:127.0.0.1:9223", "--profile", "work"])
+        #expect(Array(attached.args.prefix(4)) == ["--browser", "cdp:127.0.0.1:1", "--profile", "work"])
         #expect(attached.args.contains("--keep-browsers"))
 
         // Another profile's browser, or none the CLI can list: launch the profile as before.
@@ -95,7 +92,7 @@ struct LocalBrowserAttachTests {
         #expect(six.listed == 0)
     }
 
-    @Test func aLocalConnectAsksForCapabilitiesOnce() async throws {
+    @Test(.timeLimit(.minutes(1))) func aLocalConnectAsksForCapabilitiesOnce() async throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "sliccy-attach-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -115,10 +112,7 @@ struct LocalBrowserAttachTests {
         defer { store.shutdown() }
         store.cliExecutable = script.path
         let id = store.createLocalBrowser(name: "Work", profile: "work")
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while store.session(id)?.connection != .connected, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await when { store.session(id)?.connection != .connecting }
         #expect(store.session(id)?.connection == .connected)
         let calls = try String(contentsOf: dir.appending(path: "calls"), encoding: .utf8).split(separator: "\n")
         #expect(calls == ["capabilities", "browsers", "--browser"])
